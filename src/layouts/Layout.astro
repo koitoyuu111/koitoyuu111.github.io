@@ -4,12 +4,10 @@ import "@fontsource/roboto/500.css";
 import "@fontsource/roboto/700.css";
 
 import {
-	antiLeechConfig,
-	googleAnalyticsConfig,
 	profileConfig,
 	siteConfig,
 } from "@/config";
-import AntigravityBg from "@components/AntigravityBg.tsx";
+import AntigravityBg from "@components/AntigravityBg.astro";
 import ConfigCarrier from "@components/ConfigCarrier.astro";
 import FloatingControls from "@components/FloatingControls.svelte";
 import ReadingProgressMobile from "@components/ReadingProgressMobile.svelte";
@@ -111,10 +109,8 @@ const bannerOffset =
 
 		<meta charset="UTF-8" />
 
-		<meta name="google-adsense-account" content="ca-pub-2234222684256085" />
 		<meta name="description" content={description}>
 		<meta name="author" content={profileConfig.name}>
-		<meta name="msvalidate.01" content="D45C7B22F1891C5B0E4D62E9333D4D05" />
 		{siteConfig.keywords && (
 			<meta name="keywords" content={siteConfig.keywords.join(", ")}>
 		)}
@@ -178,9 +174,6 @@ const bannerOffset =
 				const nextUrl = nextCandidates[Math.floor(Math.random() * nextCandidates.length)];
 				return nextUrl ? <link rel="prefetch" as="image" href={nextUrl} /> : null;
 			})()}
-		
-		{/* <!-- Content Security Policy -->
-		<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://giscus.app https://hpic.072103.xyz https://umami.2x.nz https://hm.baidu.com https://www.googletagmanager.com https://www.google-analytics.com https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net https://static.cloudflareinsights.com https://*.adtrafficquality.google; style-src 'self' 'unsafe-inline' https://giscus.app https://fonts.googleapis.com https://api.iconify.design; font-src 'self' https://fonts.gstatic.com https://api.iconify.design; img-src 'self' data: https: http:; connect-src 'self' https://umami.2x.nz https://hm.baidu.com https://www.google-analytics.com https://analytics.google.com https://api.iconify.design https://static.cloudflareinsights.com https://pic.2x.nz https://q2.qlogo.cn https://ep1.adtrafficquality.google https://googleads.g.doubleclick.net; frame-src 'self' https://giscus.app *.bilibili.com https://www.google.com https://googleads.g.doubleclick.net https://support.nodeget.com https://*.adtrafficquality.google; object-src 'none'; base-uri 'self'; form-action 'self';"> */}
 		{favicons.map(favicon => (
 			<link rel="icon"
 				  href={favicon.src.startsWith('/') ? url(favicon.src) : favicon.src}
@@ -500,9 +493,7 @@ const bannerOffset =
 		  data-bg-attachment={siteConfig.background.attachment || "fixed"}
 	>
 		<a href="#main-content-wrapper" class="skip-to-content">跳到主内容</a>
-			{/* 全屏背景粒子效果：默认全站开启，disableBgEffect 的页面跳过
-			    （不渲染 ⇒ 这块 three.js chunk 也不会被加载） */}
-			{!disableBgEffect && <AntigravityBg client:only="react" />}
+		<AntigravityBg disabled={disableBgEffect} />
 		<ConfigCarrier></ConfigCarrier>
 		<FloatingControls client:only="svelte" />
 		<ReadingProgressMobile client:only="svelte" />
@@ -512,58 +503,6 @@ const bannerOffset =
 
 		<!-- increase the page height during page transition to prevent the scrolling animation from jumping -->
 		<div id="page-height-extend" class="hidden h-[300vh]"></div>
-
-		<!-- Theme performance optimization module (Moved to bottom) -->
-
-
-
-		<!-- Cookie 同意弹窗 -->
-		<style>
-			#cookie-consent-banner{position:fixed;bottom:1.5rem;right:1.5rem;z-index:9999;width:340px;max-width:calc(100vw - 2rem);background:var(--card-bg,rgba(35,38,48,0.95));border:1px solid rgba(255,255,255,0.1);border-radius:16px;padding:20px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 8px 32px rgba(0,0,0,0.3);transform-origin:bottom right;transform:scale(0);opacity:0;transition:transform .35s cubic-bezier(.34,1.56,.64,1),opacity .25s ease;}
-			#cookie-consent-banner.cc-show{transform:scale(1);opacity:1;}
-			#cookie-consent-banner.cc-hide{animation:cc-shrink .8s cubic-bezier(.4,0,.2,1) forwards;}
-		@keyframes cc-shrink{0%{transform:scale(1);opacity:1;}30%{transform:scale(1.04);opacity:1;}100%{transform:scale(0);opacity:0;}}
-			.cc-title{font-size:15px;font-weight:700;color:var(--text-color,#eee);margin-bottom:10px;}
-			.cc-desc{font-size:12px;line-height:1.6;color:var(--text-color,#ccc);opacity:.85;margin-bottom:14px;}
-			.cc-desc a{color:var(--primary,#a78bfa);text-decoration:underline;}
-			.cc-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
-			.cc-always{display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text-color,#ccc);cursor:pointer;user-select:none;margin-right:auto;}
-			.cc-always input{accent-color:var(--primary,#a78bfa);cursor:pointer;}
-			.cc-btn{padding:6px 16px;border-radius:8px;font-size:12px;cursor:pointer;font-weight:600;border:none;transition:opacity .2s;}
-			.cc-btn:hover{opacity:.85;}
-			.cc-btn-no{background:transparent;border:1px solid rgba(255,255,255,0.2);color:var(--text-color,#ccc);}
-			.cc-btn-yes{background:var(--primary,#a78bfa);color:#fff;}
-		</style>
-		<div id="cookie-consent-banner">
-			<div class="cc-title">🍪 Cookie</div>
-			<div class="cc-desc">本站使用 localStorage 保存您的主题偏好设置。<br/>This site uses localStorage to save your theme preferences.<br/><a href="/about-privacy/">隐私政策 / Privacy Policy</a></div>
-			<div class="cc-actions">
-				<label class="cc-always"><input type="checkbox" id="cc-always" />始终记住 Always</label>
-				<button class="cc-btn cc-btn-yes" id="cookie-accept">同意 Yes</button>
-				<button class="cc-btn cc-btn-no" id="cookie-reject">拒绝 No</button>
-			</div>
-		</div>
-		<script is:inline>
-		(function(){
-			var CK='cookie-consent',cs=localStorage.getItem(CK);
-			if(cs==='always-accepted'||cs==='accepted')return;
-			if(cs==='always-rejected'||cs==='rejected')return;
-			var b=document.getElementById('cookie-consent-banner');
-			function hide(){b.classList.remove('cc-show');b.classList.add('cc-hide');}
-			setTimeout(function(){b.style.display='block';requestAnimationFrame(function(){b.classList.add('cc-show');});},600);
-			document.getElementById('cookie-accept').onclick=function(){
-				var a=document.getElementById('cc-always').checked;
-				localStorage.setItem(CK,a?'always-accepted':'accepted');
-				hide();
-			};
-			document.getElementById('cookie-reject').onclick=function(){
-				var a=document.getElementById('cc-always').checked;
-				localStorage.setItem(CK,a?'always-rejected':'rejected');
-				hide();
-			};
-		})();
-		</script>
-
 	</body>
 </html>
 
@@ -619,50 +558,6 @@ import {
 	MAIN_PANEL_OVERLAPS_BANNER_HEIGHT
 } from "../constants/constants";
 import { siteConfig } from '../config';
-
-/* Preload fonts */
-// (async function() {
-// 	try {
-// 		await Promise.all([
-// 			document.fonts.load("400 1em Roboto"),
-// 			document.fonts.load("700 1em Roboto"),
-// 		]);
-// 		document.body.classList.remove("hidden");
-// 	} catch (error) {
-// 		console.log("Failed to load fonts:", error);
-// 	}
-// })();
-
-/* TODO This is a temporary solution for style flicker issue when the transition is activated */
-/* issue link: https://github.com/withastro/astro/issues/8711, the solution get from here too */
-/* update: fixed in Astro 3.2.4 */
-/*
-function disableAnimation() {
-	const css = document.createElement('style')
-	css.appendChild(
-		document.createTextNode(
-			`*{
-              -webkit-transition:none!important;
-              -moz-transition:none!important;
-              -o-transition:none!important;
-              -ms-transition:none!important;
-              transition:none!important
-              }`
-		)
-	)
-	document.head.appendChild(css)
-
-	return () => {
-		// Force restyle
-		;(() => window.getComputedStyle(document.body))()
-
-		// Wait for next tick before removing
-		setTimeout(() => {
-			document.head.removeChild(css)
-		}, 1)
-	}
-}
-*/
 
 const bannerEnabled = !!document.getElementById('banner-wrapper')
 
@@ -903,45 +798,62 @@ window.addEventListener('resize', () => {
 </script>
 
 <script>
-import { Fancybox } from "@fancyapps/ui"
-import "@fancyapps/ui/dist/fancybox/fancybox.css"
-
 const fancyboxOptions = {
-	wheel: 'zoom',
-	clickContent: 'close',
-	dblclickContent: 'zoom',
-	click: 'close',
-	dblclick: 'zoom',
+	wheel: "zoom",
+	clickContent: "close",
+	dblclickContent: "zoom",
+	click: "close",
+	dblclick: "zoom",
 	Panels: {
-		display: ['counter', 'zoom']
+		display: ["counter", "zoom"],
 	},
 	Images: {
 		panning: true,
 		zoom: true,
-		protect: false
-	}
-}
-const fancyboxSelector = ".custom-md img, #post-cover img"
+		protect: false,
+	},
+};
+const fancyboxSelector = ".custom-md img, #post-cover img";
 
-const setup = () => {
-	Fancybox.bind(fancyboxSelector, fancyboxOptions)
+let fancyboxModulePromise: Promise<typeof import("@fancyapps/ui")> | null = null;
+let fancyboxLoaded: typeof import("@fancyapps/ui") | null = null;
+
+async function bindFancyboxIfNeeded() {
+	if (!document.querySelector(fancyboxSelector)) return;
+	if (!fancyboxModulePromise) {
+		fancyboxModulePromise = Promise.all([
+			import("@fancyapps/ui"),
+			import("@fancyapps/ui/dist/fancybox/fancybox.css"),
+		]).then(([mod]) => {
+			fancyboxLoaded = mod;
+			return mod;
+		});
+	}
+	const { Fancybox } = await fancyboxModulePromise;
+	Fancybox.bind(fancyboxSelector, fancyboxOptions as Record<string, unknown>);
+}
+
+const setupFancybox = () => {
+	bindFancyboxIfNeeded();
 
 	window.swup.hooks.on("page:view", () => {
-		Fancybox.bind(fancyboxSelector, fancyboxOptions)
-	})
+		bindFancyboxIfNeeded();
+	});
 
 	window.swup.hooks.on(
 		"content:replace",
 		() => {
-			Fancybox.unbind(fancyboxSelector)
+			if (fancyboxLoaded) {
+				fancyboxLoaded.Fancybox.unbind(fancyboxSelector);
+			}
 		},
 		{ before: true },
-	)
-}
+	);
+};
 
 if (window.swup) {
-	setup()
+	setupFancybox();
 } else {
-	document.addEventListener("swup:enable", setup)
+	document.addEventListener("swup:enable", setupFancybox);
 }
 </script>

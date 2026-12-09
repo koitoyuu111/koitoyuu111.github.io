@@ -102,16 +102,45 @@ const jsonLd = {
                 <span id="busuanzi_container_page_pv" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap"><span id="busuanzi_value_page_pv"></span></span>
                 <script is:inline>
                     (function() {
-                        let attempts = 0;
-                        const check = setInterval(() => {
-                            const pv = document.getElementById("busuanzi_value_page_pv");
-                            if (pv && pv.textContent && pv.textContent !== "0") {
-                                const el = document.getElementById("post-pageviews");
-                                if (el) el.textContent = pv.textContent;
-                                clearInterval(check);
+                        function syncBusuanziPv(forceReload) {
+                            if (window._busuanziPollTimer) {
+                                clearInterval(window._busuanziPollTimer);
+                                window._busuanziPollTimer = null;
                             }
-                            if (++attempts > 50) clearInterval(check);
-                        }, 200);
+                            if (forceReload) {
+                                var oldScript = document.querySelector('script[src*="busuanzi.pure.mini.js"]');
+                                if (oldScript) oldScript.remove();
+                                var s = document.createElement("script");
+                                s.async = true;
+                                s.src = "https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js";
+                                document.head.appendChild(s);
+                            }
+                            var attempts = 0;
+                            window._busuanziPollTimer = setInterval(function() {
+                                var pv = document.getElementById("busuanzi_value_page_pv");
+                                if (pv && pv.textContent && pv.textContent !== "0") {
+                                    var el = document.getElementById("post-pageviews");
+                                    if (el) el.textContent = pv.textContent;
+                                    clearInterval(window._busuanziPollTimer);
+                                    window._busuanziPollTimer = null;
+                                }
+                                if (++attempts > 50) {
+                                    clearInterval(window._busuanziPollTimer);
+                                    window._busuanziPollTimer = null;
+                                }
+                            }, 200);
+                        }
+
+                        syncBusuanziPv(false);
+
+                        if (!window._busuanziSwupBound) {
+                            window._busuanziSwupBound = true;
+                            document.addEventListener("swup:contentReplaced", function() {
+                                if (document.getElementById("post-pageviews")) {
+                                    syncBusuanziPv(true);
+                                }
+                            });
+                        }
                     })();
                 </script>
             </div>
@@ -325,26 +354,36 @@ const jsonLd = {
                 // 首次加载
                 setupShareButton();
 
-                // Swup 页面跳转后内容会被替换，需要重新绑定
-                document.addEventListener('swup:contentReplaced', setupShareButton);
+                // Swup 页面跳转后内容会被替换，只注册一次监听避免重复绑定
+                if (!window._shareButtonSwupBound) {
+                    window._shareButtonSwupBound = true;
+                    document.addEventListener('swup:contentReplaced', setupShareButton);
+                }
             </script>
 
-            <!-- Mermaid.js 集成 (异步加载优化版) -->
-            <script is:inline>
-                // 异步加载 Mermaid，避免阻塞页面渲染
-                (function() {
-                    // 防止重复加载
-                    if (document.querySelector('script[src*="mermaid"]')) return;
-                    var script = document.createElement('script');
-                    script.src = 'https://fastly.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js';
-                    script.async = true;
-                    document.head.appendChild(script);
-                })();
-            </script>
+            <!-- Mermaid.js 集成 (按需异步加载优化版) -->
             <script is:inline define:vars={{ prerenderAll: entry.data.prerenderAll || false }}>
                 // 使用 IIFE 避免 Swup 重新执行时变量重复声明
                 (function() {
                     'use strict';
+
+                    function ensureMermaidLoaded(callback) {
+                        if (typeof mermaid !== 'undefined') {
+                            callback();
+                            return;
+                        }
+                        var existing = document.querySelector('script[data-mermaid-cdn="1"]');
+                        if (existing) {
+                            existing.addEventListener('load', callback, { once: true });
+                            return;
+                        }
+                        var script = document.createElement('script');
+                        script.src = 'https://fastly.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js';
+                        script.async = true;
+                        script.dataset.mermaidCdn = '1';
+                        script.addEventListener('load', callback, { once: true });
+                        document.head.appendChild(script);
+                    }
 
                     // ===== prerenderAll 模式：预渲染所有内容 =====
                     if (prerenderAll) {
@@ -401,13 +440,8 @@ const jsonLd = {
                         resources.cleanupRegistered = true;
                     }
 
-                    // ===== Mermaid 初始化 =====
+                    // ===== Mermaid 初始化（仅在页面存在 mermaid 代码块时才加载脚本） =====
                     function initMermaid() {
-                        if (typeof mermaid === 'undefined') {
-                            setTimeout(initMermaid, 100);
-                            return;
-                        }
-
                         // 仅当 prerenderAll=true 时，临时展开所有 details 预渲染
                         var closedDetails = [];
                         if (prerenderAll) {
@@ -421,6 +455,12 @@ const jsonLd = {
                         if (mermaidBlocks.length === 0) {
                             // 恢复折叠状态
                             closedDetails.forEach(function(d) { d.open = false; });
+                            return;
+                        }
+
+                        if (typeof mermaid === 'undefined') {
+                            closedDetails.forEach(function(d) { d.open = false; });
+                            ensureMermaidLoaded(initMermaid);
                             return;
                         }
 
@@ -647,55 +687,52 @@ const jsonLd = {
 
     <script is:inline>
         (function() {
-            var btn = document.getElementById('mobile-toc-btn');
-            var overlay = document.getElementById('mobile-toc-overlay');
-            var drawer = document.getElementById('mobile-toc-drawer');
-            var closeBtn = document.getElementById('mobile-toc-close');
-            var content = document.getElementById('mobile-toc-content');
+            function bindMobileToc() {
+                var btn = document.getElementById('mobile-toc-btn');
+                var overlay = document.getElementById('mobile-toc-overlay');
+                var drawer = document.getElementById('mobile-toc-drawer');
+                var closeBtn = document.getElementById('mobile-toc-close');
+                var content = document.getElementById('mobile-toc-content');
 
-            if (!btn || !drawer) return;
+                if (!btn || !drawer || !overlay) return;
+                if (btn.dataset.tocBound === '1') return;
+                btn.dataset.tocBound = '1';
 
-            function openDrawer() {
-                overlay.classList.remove('opacity-0', 'pointer-events-none');
-                drawer.classList.remove('translate-y-full');
-                document.body.style.overflow = 'hidden';
-            }
+                function openDrawer() {
+                    overlay.classList.remove('opacity-0', 'pointer-events-none');
+                    drawer.classList.remove('translate-y-full');
+                    document.body.style.overflow = 'hidden';
+                }
 
-            function closeDrawer() {
-                overlay.classList.add('opacity-0', 'pointer-events-none');
-                drawer.classList.add('translate-y-full');
-                document.body.style.overflow = '';
-            }
+                function closeDrawer() {
+                    overlay.classList.add('opacity-0', 'pointer-events-none');
+                    drawer.classList.add('translate-y-full');
+                    document.body.style.overflow = '';
+                }
 
-            btn.addEventListener('click', openDrawer);
-            overlay.addEventListener('click', closeDrawer);
-            closeBtn.addEventListener('click', closeDrawer);
-
-            // 点击目录链接后关闭
-            if (content) {
-                content.addEventListener('click', function(e) {
-                    if (e.target.closest('a')) {
-                        setTimeout(closeDrawer, 100);
-                    }
-                });
-            }
-
-            // Swup 兼容
-            document.addEventListener('swup:contentReplaced', function() {
-                btn = document.getElementById('mobile-toc-btn');
-                overlay = document.getElementById('mobile-toc-overlay');
-                drawer = document.getElementById('mobile-toc-drawer');
-                closeBtn = document.getElementById('mobile-toc-close');
-                content = document.getElementById('mobile-toc-content');
-                if (btn) btn.addEventListener('click', openDrawer);
-                if (overlay) overlay.addEventListener('click', closeDrawer);
+                btn.addEventListener('click', openDrawer);
+                overlay.addEventListener('click', closeDrawer);
                 if (closeBtn) closeBtn.addEventListener('click', closeDrawer);
+
                 if (content) {
                     content.addEventListener('click', function(e) {
-                        if (e.target.closest('a')) setTimeout(closeDrawer, 100);
+                        if (e.target.closest('a')) {
+                            setTimeout(closeDrawer, 100);
+                        }
                     });
                 }
-            });
+            }
+
+            bindMobileToc();
+
+            // Swup 兼容（全局只注册一次，避免重复绑定；页面切换前恢复滚动）
+            if (!window._mobileTocSwupBound) {
+                window._mobileTocSwupBound = true;
+                document.addEventListener('swup:willReplaceContent', function() {
+                    document.body.style.overflow = '';
+                });
+                document.addEventListener('swup:contentReplaced', bindMobileToc);
+            }
         })();
     </script>
 

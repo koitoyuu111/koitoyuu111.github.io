@@ -1,0 +1,236 @@
+---
+interface Props {
+	disabled?: boolean;
+}
+const { disabled = false } = Astro.props;
+---
+
+<div
+	id="antigravity-bg"
+	data-initial-disabled={disabled ? "true" : "false"}
+	class="fixed inset-0 z-[-1] overflow-hidden pointer-events-none"
+	aria-hidden="true"
+>
+	<canvas id="antigravity-canvas" class="block w-full h-full"></canvas>
+</div>
+
+<script>
+	(() => {
+		const container = document.getElementById("antigravity-bg");
+		const canvas = document.getElementById("antigravity-canvas") as HTMLCanvasElement | null;
+		if (!container || !canvas) return;
+		const ctx = canvas.getContext("2d", { alpha: true });
+		if (!ctx) return;
+
+		const COLORS_DARK = ["#38bdf8", "#22d3ee", "#ffffff"];
+		const COLORS_LIGHT = ["#0284c7", "#0369a1", "#505050"];
+
+		interface Particle {
+			mx: number;
+			my: number;
+			cx: number;
+			cy: number;
+			t: number;
+			speed: number;
+			radiusOffset: number;
+			colorIdx: number;
+		}
+
+		let width = 0;
+		let height = 0;
+		let dpr = 1;
+		let particles: Particle[] = [];
+		let isDark = document.documentElement.classList.contains("dark");
+		let rafId: number | null = null;
+		let isPaused = false;
+
+		const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+		// 鼠标位置（屏幕像素）
+		const mouse = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+		const virtualMouse = { x: mouse.x, y: mouse.y };
+
+		function shouldDisableForRoute(): boolean {
+			if (container?.dataset.initialDisabled === "true" && window.location.pathname.startsWith("/foc")) {
+				return true;
+			}
+			return window.location.pathname.startsWith("/foc");
+		}
+
+		function initParticles() {
+			const count = window.innerWidth < 768 ? 60 : 160;
+			particles = new Array(count);
+			for (let i = 0; i < count; i++) {
+				const x = Math.random() * width;
+				const y = Math.random() * height;
+				particles[i] = {
+					mx: x,
+					my: y,
+					cx: x,
+					cy: y,
+					t: Math.random() * 100,
+					speed: 0.015 + Math.random() * 0.015,
+					radiusOffset: (Math.random() - 0.5) * 32,
+					colorIdx: Math.floor(Math.random() * 3),
+				};
+			}
+		}
+
+		function resize() {
+			width = window.innerWidth;
+			height = window.innerHeight;
+			dpr = Math.min(window.devicePixelRatio || 1, 2);
+			canvas!.width = Math.floor(width * dpr);
+			canvas!.height = Math.floor(height * dpr);
+			ctx!.setTransform(dpr, 0, 0, dpr, 0, 0);
+			initParticles();
+		}
+
+		function draw() {
+			if (isPaused) {
+				rafId = null;
+				return;
+			}
+			rafId = requestAnimationFrame(draw);
+
+			ctx!.clearRect(0, 0, width, height);
+
+			virtualMouse.x += (mouse.x - virtualMouse.x) * 0.06;
+			virtualMouse.y += (mouse.y - virtualMouse.y) * 0.06;
+
+			const tx = virtualMouse.x;
+			const ty = virtualMouse.y;
+			const magnetRadius = Math.min(width, height) * 0.28;
+			const ringRadius = magnetRadius * 0.65;
+			const palette = isDark ? COLORS_DARK : COLORS_LIGHT;
+
+			for (let i = 0; i < particles.length; i++) {
+				const p = particles[i];
+				p.t += p.speed;
+
+				const dx = p.mx - tx;
+				const dy = p.my - ty;
+				const dist = Math.hypot(dx, dy);
+
+				let targetX = p.mx;
+				let targetY = p.my;
+
+				if (dist < magnetRadius) {
+					const angle = Math.atan2(dy, dx);
+					if (dist < magnetRadius * 0.6) {
+						const wave = Math.sin(p.t * 0.8 + angle) * 8;
+						const r = ringRadius + wave + p.radiusOffset;
+						targetX = tx + Math.cos(angle) * r;
+						targetY = ty + Math.sin(angle) * r;
+					} else {
+						const wave = Math.sin(p.t * 1.2) * 5;
+						targetX = tx + Math.cos(angle) * (dist + wave);
+						targetY = ty + Math.sin(angle) * (dist + wave);
+					}
+				}
+
+				p.cx += (targetX - p.cx) * 0.1;
+				p.cy += (targetY - p.cy) * 0.1;
+
+				const curDist = Math.hypot(p.cx - tx, p.cy - ty);
+				const distFromRing = Math.abs(curDist - ringRadius);
+				const scaleFactor = Math.max(0, Math.min(1, 1 - distFromRing / (magnetRadius * 0.85)));
+
+				if (scaleFactor < 0.04) continue;
+
+				const pulse = 0.85 + Math.sin(p.t * 2.5) * 0.15;
+				const len = 7 * scaleFactor * pulse;
+				const radius = 1.6 * scaleFactor * pulse;
+				const angle = Math.atan2(ty - p.cy, tx - p.cx);
+
+				ctx!.save();
+				ctx!.translate(p.cx, p.cy);
+				ctx!.rotate(angle);
+				ctx!.globalAlpha = (isDark ? 0.7 : 0.5) * scaleFactor;
+				ctx!.fillStyle = palette[p.colorIdx];
+				ctx!.beginPath();
+				ctx!.roundRect(-len * 0.5, -radius, len, radius * 2, radius);
+				ctx!.fill();
+				ctx!.restore();
+			}
+		}
+
+		function syncActiveState() {
+			const disable = document.hidden || reducedMotionQuery.matches || shouldDisableForRoute();
+			if (disable) {
+				isPaused = true;
+				if (rafId !== null) {
+					cancelAnimationFrame(rafId);
+					rafId = null;
+				}
+				ctx!.clearRect(0, 0, width, height);
+				container!.style.display = shouldDisableForRoute() ? "none" : "";
+			} else {
+				container!.style.display = "";
+				if (isPaused || rafId === null) {
+					isPaused = false;
+					if (width === 0) resize();
+					rafId = requestAnimationFrame(draw);
+				}
+			}
+		}
+
+		// 监听鼠标/触摸
+		const onPointerMove = (x: number, y: number) => {
+			mouse.x = x;
+			mouse.y = y;
+		};
+		window.addEventListener("mousemove", (e) => onPointerMove(e.clientX, e.clientY), { passive: true });
+		window.addEventListener(
+			"touchmove",
+			(e) => {
+				if (e.touches.length > 0) onPointerMove(e.touches[0].clientX, e.touches[0].clientY);
+			},
+			{ passive: true },
+		);
+
+		// 监听主题切换
+		const themeObserver = new MutationObserver(() => {
+			isDark = document.documentElement.classList.contains("dark");
+		});
+		themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+
+		// 监听 resize、页面可见性、减少动效偏好、Swup 路由切换
+		let resizeTimer = 0;
+		window.addEventListener(
+			"resize",
+			() => {
+				window.clearTimeout(resizeTimer);
+				resizeTimer = window.setTimeout(() => {
+					if (!isPaused) resize();
+				}, 150);
+			},
+			{ passive: true },
+		);
+		document.addEventListener("visibilitychange", syncActiveState);
+		reducedMotionQuery.addEventListener?.("change", syncActiveState);
+
+		const bindSwup = () => {
+			window.swup?.hooks?.on("page:view", syncActiveState);
+			window.swup?.hooks?.on("visit:end", syncActiveState);
+		};
+		if (window.swup?.hooks) {
+			bindSwup();
+		} else {
+			document.addEventListener("swup:enable", bindSwup, { once: true });
+		}
+
+		// 空闲时初始化，避免阻塞首屏渲染
+		const start = () => {
+			if (!shouldDisableForRoute() && !reducedMotionQuery.matches) {
+				resize();
+			}
+			syncActiveState();
+		};
+		if ("requestIdleCallback" in window) {
+			window.requestIdleCallback(start, { timeout: 1000 });
+		} else {
+			window.setTimeout(start, 100);
+		}
+	})();
+</script>
