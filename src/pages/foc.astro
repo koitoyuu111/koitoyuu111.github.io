@@ -24,7 +24,7 @@ const FOC_ASSET_VER = Date.now().toString(36);
      主站其他页面保持默认开启。 -->
 <Layout
 	title="FOC 学习站 - 磁场定向控制：从直觉到实战"
-	description="9 章交互式 FOC 学习站：从电机与磁场的直觉，到 Clarke / Park 变换、SVPWM 扇区法、完整 FOC 环路，再到驱动板拓扑与 STM32G4 外设实战，含大量可交互动画与公式推导。"
+	description="15 章交互式 FOC 学习站：从电机与磁场的直觉、Clarke / Park 变换、SVPWM、SMO+PLL 无感推导，到 24V 4310 + STSPIN32G4 真机硬件/固件/无感切换全流程踩坑复盘。"
 	disableBgEffect={true}
 >
 	<!-- Navbar：与 MainGridLayout 保持一致的包裹结构；加 data-no-swup 确保从 FOC 独立页切回主站时完整恢复三栏布局 -->
@@ -57,7 +57,7 @@ const FOC_ASSET_VER = Date.now().toString(36);
 			<iframe
 				id="foc-frame"
 				src={`/foc-site/index.html?v=${FOC_ASSET_VER}`}
-				title="FOC 学习站 v2.5 - 磁场定向控制：从直觉到实战"
+				title="FOC 学习站 v2.6 - 磁场定向控制：从直觉到实战"
 				class="block h-full w-full border-0 invisible"
 				loading="eager"
 				allow="fullscreen"

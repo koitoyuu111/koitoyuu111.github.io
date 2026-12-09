@@ -38,11 +38,25 @@
   var RL = 0, RT = 0;    // 覆盖层的 rect.left / rect.top
   var sig = null;
 
+  var cachedZoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+  function refreshZoom() {
+    var next = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+    if (next !== cachedZoom) {
+      cachedZoom = next;
+      layout(true);
+    }
+  }
+  if (typeof MutationObserver !== 'undefined') {
+    new MutationObserver(refreshZoom).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['style']
+    });
+  }
+
   function layout(force) {
-    // 这几个读操作都很便宜，不会强制重排
     var vw = window.innerWidth || 1, vh = window.innerHeight || 1;
     var dpr = Math.min(2, window.devicePixelRatio || 1);
-    var z = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+    var z = cachedZoom;
     var sigNow = vw + 'x' + vh + '@' + dpr + 'z' + z;
     if (!force && sigNow === sig) return;
     sig = sigNow;

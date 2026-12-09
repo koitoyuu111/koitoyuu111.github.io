@@ -9,12 +9,12 @@
      放在这里而不是 CSS 之后，是因为下面那个 jsdelivr 的 KaTeX 样式表会阻塞解析，
      放后面会让「揭晓」被拖慢好几秒。 -->
 <script src="js/blog-theme.js?v=20260927a"></script>
-<title>FOC 学习站 v2.5 — 磁场定向控制：从直觉到实战</title>
+<title>FOC 学习站 v2.6 — 磁场定向控制：从直觉到实战</title>
 <link rel="stylesheet" href="vendor/katex/katex.min.css">
 <script defer src="vendor/katex/katex.min.js"></script>
 <script defer src="vendor/katex/contrib/auto-render.min.js"
-        onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]});"></script>
-<link rel="stylesheet" href="css/style.css?v=20260927a">
+        onload="window.__initLazyKatex && window.__initLazyKatex();"></script>
+<link rel="stylesheet" href="css/style.css?v=20261209a">
 <!-- 博客集成工具层：搜索定位 / 网页缩放 / 宽表格滚动（放在最后以便覆盖） -->
 <link rel="stylesheet" href="css/foc-tools.css?v=20260927a">
 <script defer src="js/foc-tools.js?v=20260927a"></script>
@@ -52,10 +52,10 @@
 
 <!-- ============ 侧边导航 ============ -->
 <nav id="sidebar">
-  <div class="logo">⚡ FOC 学习站<span class="ver">v2.5</span></div>
+  <div class="logo">⚡ FOC 学习站<span class="ver">v2.6</span></div>
   <div class="nav-sub">磁场定向控制 · 从直觉到实战</div>
   <ul id="toc">
-    <li class="toc-switch"><a href="#ch1" title="基础 · 三环闭环驱动">①</a><a href="#ch6" title="实战 · G4 软件与硬件">②</a><a href="#ch9" title="电机建模与参数解析">③</a><a href="#ch10" title="从有感到无感">④</a></li>
+    <li class="toc-switch"><a href="#ch1" title="基础 · 三环闭环驱动">①</a><a href="#ch6" title="实战 · G4 软件与硬件">②</a><a href="#ch9" title="电机建模与参数解析">③</a><a href="#ch10" title="从有感到无感">④</a><a href="#ch14" title="工程复盘 · 4310 踩坑手册">⑤</a></li>
     <li data-ch="0"><a href="#ch0">导论 · 为什么需要 FOC</a></li>
     <li class="toc-group">① 基础 · 三环闭环驱动</li>
     <li data-ch="1"><a href="#ch1">第 1 章 · 电机与磁场的直觉</a></li>
@@ -73,6 +73,8 @@
     <li data-ch="11"><a href="#ch11">第 11 章 · 无感公式推导手册</a></li>
     <li data-ch="12"><a href="#ch12">第 12 章 · 无感符号总表</a></li>
     <li data-ch="13"><a href="#ch13">第 13 章 · SMO + PLL 全流程推导</a></li>
+    <li class="toc-group">⑤ 工程复盘 · 4310 实战踩坑</li>
+    <li data-ch="14"><a href="#ch14">第 14 章 · 24V 4310 工程总结与踩坑手册</a></li>
   </ul>
 </nav>
 <button id="btn-toc-toggle" title="收起目录">«</button>
@@ -86,7 +88,7 @@
 <div class="mod-portal">
   <div class="mp-head">
     <div class="mp-title">从哪个板块开始？</div>
-    <div class="mp-sub">全站 14 章按内容分成 4 个板块，点一张卡片直接进入；不确定就从①顺着读。</div>
+    <div class="mp-sub">全站 15 章按内容分成 5 个板块，点一张卡片直接进入；不确定就从①顺着读，想看真机调试血泪史直接进⑤。</div>
   </div>
   <div class="mp-grid">
     <a class="mp-card" href="#ch1">
@@ -116,6 +118,13 @@
       <span class="mp-desc">编码器的信息量到哪里为止？观测器为什么收敛、为什么在低速失效，以及公式推导与符号速查。</span>
       <span class="mp-chs">第 10~13 章 · 手册 / 公式推导 / 符号总表 / SMO+PLL 专章</span>
       <span class="mp-go">进入板块 ④ →</span>
+    </a>
+    <a class="mp-card" href="#ch14">
+      <span class="mp-num">⑤</span>
+      <span class="mp-name">工程复盘 · 24V 4310 踩坑手册</span>
+      <span class="mp-desc">STSPIN32G4 + 4310 电机从画板焊接、采样标定、齿槽补偿到 I/F→SMO 丝滑切换与 USB OTA 的全部实测数据与避坑清单。</span>
+      <span class="mp-chs">第 14 章 · 硬件复盘 / 电流环 / 齿槽 / I-F切SMO / 实测波形</span>
+      <span class="mp-go">进入板块 ⑤ →</span>
     </a>
   </div>
 </div>
@@ -5828,9 +5837,142 @@ $$z_{eq} = e + \bigl(R_s^{real} - R_s^{hat}\bigr)i$$
 
 </section>
 
+<!-- ==================== 第 14 章 · 24V 4310 工程总结与踩坑手册 ==================== -->
+<section class="chapter" id="ch14">
+  <h1>第 14 章 · 24V 4310 工程总结与踩坑手册</h1>
+  <p class="lead">前面 13 章讲的是「理论上 FOC 应该怎样工作」，本章全部来自 <strong>koitoyuu 24V 4310 FOC 控制器</strong>（STSPIN32G4 + 4310 电机 + MT6835 + USB OTA + FluxScope 上位机）历时两个月的真机画板、焊接、录波与闭环调试复盘。每一条结论背后都有实测 CSV 波形和返工代价，适合在真正动手画板或上电调电机前逐条对照避坑。</p>
+
+  <h2 id="ch14-1">14.1 系统总览与 24V 4310 硬件规格</h2>
+  <p>整个工程是一个面向 24V / 4310 云台与关节电机的<strong>有感 + 无感双模 FOC 控制器</strong>，固件在 Keil MDK-ARM（ARMCC V5.06 <code>-O3</code>）下 App 与 Bootloader 均实现 0 Error / 0 Warning，配套自研 Tauri 上位机 <strong>FluxScope</strong> 与 USB CDC 虚拟串口 OTA 升级。</p>
+
+  <table class="sv-table">
+    <thead>
+      <tr><th>模块</th><th>定版硬件 / 软件规格</th><th>关键设计要点</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>主控与驱动</td><td>STSPIN32G4（内置 STM32G431VB 170 MHz，128 KB Flash / 32 KB SRAM + 三相半桥栅驱 + Buck/LDO）</td><td>外部 HSE 8 MHz → 170 MHz；USB 独立走 HSI48；I2C3（地址 <code>0x47</code>）上电解锁配置 <code>VCC = 12 V</code> 并清锁存故障</td></tr>
+      <tr><td>被控电机（4310）</td><td>24N28P，$p=14$，$R_s=5.35\,\Omega$，$L_s=5.32\,\text{mH}$，$\psi_f=10.33\,\text{mWb}$</td><td>额定 1.0 A / 堵转 1.83 A；24 V 母线空载转速天花板约 900 rpm（$13.86\,\text{V} \div 0.01514\,\text{V/rpm}$）</td></tr>
+      <tr><td>电流采样链</td><td>INA240A1（20 V/V）+ 50 mΩ 相线采样 → <strong>1.0 V/A</strong>，偏置 1.65 V，量程 ±1.65 A（0.81 mA/LSB）</td><td>双 ADC 同步注入（16× 硬件过采样右移 4 位）；直采 A/B 两相，C 相用 $I_c = -(I_a + I_b)$ 重构</td></tr>
+      <tr><td>编码器</td><td>MT6835（21 位绝对式，2,097,152 码/圈），SPI1 Mode 3 @ 10.625 MHz</td><td><code>DMA1_Ch3/Ch4</code> 无中断流水线（6 字节仅 4.5 µs）+ 角度野值门限（3500 码）+ 6 点最小二乘测速与 4 rpm/拍加速度限幅</td></tr>
+      <tr><td>PWM 与控制节拍</td><td>TIM1 中央对齐 1，<code>ARR=4249</code>，<code>DTG=40 (~471 ns)</code>，20 kHz 载波</td><td><code>CCR4 = ARR - 3</code> 落在三角波顶 V0 窗口中点触发 ADC；电流环 <strong>20 kHz</strong> / 速度环 <strong>4 kHz</strong> / 位置环 <strong>1 kHz</strong> / USB VOFA <strong>5 kHz</strong></td></tr>
+      <tr><td>Flash 与 USB OTA</td><td>Bootloader 24 KB（<code>0x08000000</code>）+ App 88 KB（<code>0x08006000</code>）+ OTA 参数页 2 KB + 校准页 2 KB</td><td>1 KB 分块 CRC16 + 整片回读 CRC32；启动前校验不通过自动拦停在 Bootloader 防变砖，跳转前主动拉低 <code>USB->BCDR</code> DPPU 触发重枚举</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout">
+    <strong>⚠ CubeMX NVIC 防冲突清单（防 <code>L6200E</code> 重复定义与抢占错乱）：</strong>
+    <ul>
+      <li><strong>不勾 <code>ADC1_2_IRQn</code></strong>：由 <code>Moto.c</code> 直写 <code>ADC1_2_IRQHandler</code>（省去 HAL 分发开销），抢占优先级 <strong>0</strong>（最高）。</li>
+      <li><strong>不勾 <code>SPI1</code> DMA 与 <code>DMA1_Channel3/4</code> 中断</strong>：<code>encoder.c</code> 在 20 kHz ISR 内无中断直查 <code>TCIF3</code> 收割上一拍数据并触发下一拍，彻底免疫 USB 中断阻塞。</li>
+      <li><strong>保留 <code>USB_LP_IRQn</code></strong>，但运行时在 <code>CommUsb_Init()</code> 中将其抢占优先级降为 <strong>1</strong>，确保电流环绝不被通信打断。</li>
+    </ul>
+  </div>
+
+  <h2 id="ch14-2">14.2 硬件与 PCB 踩坑复盘（Board2 → Board3 → V5 铁律）</h2>
+  <p>从第一块能转的 Board2 到报废重做的 Board3（相线采样板），再到 V4.0 审查与 V5 改版，硬件上踩过 6 个足以直接让板子「完全不转」或「变废板」的致命坑：</p>
+
+  <table class="sv-table">
+    <thead>
+      <tr><th>编号</th><th>现场现象</th><th>真实根因</th><th>根治方案 / V5 铁律</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>坑 H1</strong></td><td>开局上电 PWM 输出完全异常</td><td>CubeMX 里的 TIM1 六路互补 PWM 引脚与原理图<strong>全错</strong></td><td>建立硬规则：CubeMX 配置必须对照 EDA 导出的 <code>PAD_NET</code> 网表逐脚核对，绝不凭印象勾选</td></tr>
+      <tr><td><strong>坑 H2</strong></td><td>数字电源 0 A 输出、各电源轨莫名「偏高 0.7 V」</td><td>反接保护管 AO4266 损坏 + <strong><code>GND↔PGND</code> 单点 600 Ω 磁珠 U8 漏焊</strong>，两地经寄生 PN 结导通（0.7 V 正是压降）</td><td>多地系统的单点连接磁珠/0 Ω 电阻列为焊接检查表第 1 项；遇到整体偏高 0.7 V 先查地参考点</td></tr>
+      <tr><td><strong>坑 H3</strong></td><td>一启动就触发 VDS 过流锁存，电机完全不转；修好硬件后按启动仍不动</td><td>① <code>OUTx</code>（VDS 检测 + 自举参考）误接在采样电阻<strong>之后（电机侧）</strong>，50 mΩ + 电机线电感上的开关振铃直接顶穿 0.25 V 阈值；② 保护是<strong>锁存态</strong>，原固件只在初始化清一次故障</td><td>① <code>OUTx</code> 必须接<strong>桥侧中点</strong>（采样电阻放在 <code>OUTx</code> 与电机相线之间）；② 停机/急停命令中每次都调 <code>Stspin_ClearFault()</code>；③ <code>PE14(READY)/PE15(nFAULT)</code> 为封装内部直连、万用表量不到，只能靠 I2C 读 <code>STATUS</code> 寄存器</td></tr>
+      <tr><td><strong>坑 H4</strong></td><td>停机时电流噪声仅 0.005 A，一开 20 kHz PWM 噪声暴涨 <strong>61 倍</strong>到 0.305 A，电流环直接啸叫</td><td>INA240 输入端 <code>IN+/IN-</code> 直挂相节点且<strong>零滤波</strong>，20 kHz 0↔24 V 共模跳变直接穿进放大器；同时 A 相 <code>REF</code> 误接 5 V 导致中点偏到 2.49 V，正向量程只剩 0.6 A</td><td>每相输入端必须加 4 颗元件：串联 <code>10 Ω</code> + <code>1 nF</code> 差模电容 + 两路 <strong><code>100 nF</code> 共模电容到 AGND</strong>（最关键）；<code>REF1→3.3 V</code>、<code>REF2→GND</code> 得对称 ±1.65 A 量程</td></tr>
+      <tr><td><strong>坑 H5</strong></td><td>原理图看着没问题，PCB 却把 INA240 的 OUT 接到 3.3 V、AO4266 当成了 Buck 芯片</td><td>立创 EDA 符号库引脚语义错位（INA240 只有 2/3/4 脚对；AO4266 错套了 DC-DC 符号且 1 脚重复）</td><td>绝不只看符号外形：核对前必须按 <code>布局实例 → partId → PIN 表</code> 顺序打印 <code>Pin Name + Pin Number</code> 逐脚对 datasheet</td></tr>
+      <tr><td><strong>坑 H6</strong></td><td>板子焊上 CAN 收发器后莫名进不了主程序</td><td><code>PB8 = BOOT0 = FDCAN1_RX</code> 被 CAN 收发器空闲高电平拉高，复位直接掉进系统 Bootloader</td><td>烧录时通过选项字节锁死 <code>nSWBOOT0 = 0, nBOOT0 = 1</code>，彻底屏蔽外部 BOOT0 引脚电平</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout">
+    <strong>关于 STSPIN32G4 硬件 VDS 保护的三个关键口径：</strong>
+    <ul>
+      <li>VDS 保护测的是<strong>导通压降</strong>而非电流（$V_{\text{DS,th}} \approx V_{\text{SCREF}}$，精度仅 ±50%）。4310 堵转 1.6 A 仅产生约 99 mV 压降，远低于 0.25 V 阈值——<strong>硬件 SCREF 防不了堵转过热，主保护必须靠软件 $I_q$ 限幅与过流 trip</strong>。</li>
+      <li>默认消隐时间 <code>tDFSC = 6 µs</code>，低占空比下低边导通可能 &lt; 2 µs，此时硬件保护天然不动作；建议改配 <code>LOGIC.bit[4:3] = 10</code>（3 µs）。</li>
+      <li>Board3 同一时间叠加了 3 处独立故障（VDS 接错 + REF 接 5 V + B 相断路），血的教训：<strong>硬件排故同样必须「一次只改一个变量」</strong>。</li>
+    </ul>
+  </div>
+
+  <h2 id="ch14-3">14.3 采样、标定、有感闭环与齿槽补偿踩坑</h2>
+
+  <h3>1. 采样与参数辨识的 3 个隐蔽坑</h3>
+  <ul>
+    <li><strong>$I_d / I_q$ 同时反号 + C 相偏低 10.5%</strong>：低边采样在 V0 窗口采到的是 $-I_a$（设 <code>I_SENSE_SIGN = -1</code>）；单轴错是角度问题，<strong>两轴同时反号一定是三相整体符号反了</strong>。另外 C 相独立 ADC 通道增益差异会直接引入 $2\times$ 电频率纹波（0.031 A），改用基尔霍夫 $I_c = -(I_a+I_b)$ 并把注入组砍到 1 rank 后，同增益、零时延差、采样窗口余量翻倍。</li>
+    <li><strong>ADC 16× 硬件过采样「改了等于没改」</strong>：第一版把过采样代码写在 <code>USER CODE BEGIN ADCx_Init 1</code>，被后续 CubeMX 生成代码冲掉；挪到 <strong><code>Init 2</code> 段</strong>后噪声从 3.06 LSB 降到 <strong>1.73 LSB</strong>（母线储能电容 C4~C8 焊上又降了 26~33%）。</li>
+    <li><strong>万用表量 $R_s$ 读出 7.5 Ω 被两条实测推翻</strong>：万用表测低阻电感绕组误差极大；用 ALIGN 锁零灌已知直流测压降（上限 5.77 Ω）+ 稳态 $dq$ 电压方程反解（5.10 Ω，残差仅 0.0093 V），最终定版 <strong>$R_s = 5.35\,\Omega$</strong>。</li>
+  </ul>
+
+  <h3>2. 零点标定与电流环整定的 3 个关键坑</h3>
+  <ul>
+    <li><strong>静止对齐标零点失败 &amp; 单向旋转散布 11.8°</strong>：0.2 A 对齐力矩压不住 4310 的 12 齿槽/电周期，静止对齐会卡在最近齿槽导致 ±15° 随机偏差；改成旋转累计后，单向旋转仍包含负载角 $\delta = \arctan(\omega_e L/R) + \delta_F$（100 rpm 时仅电感项就达 8.3°）。<strong>正解：正转 → 停稳 → 重新 ALIGN → 反转</strong>（不可让电频率直接爬过 0，低速会失步），并用 <code>sin/cos</code> 单位向量圆周均值消除 $\pm\pi$ 跳变。</li>
+    <li><strong>全项目最隐蔽的 Bug：Flash 旧坏 PI 覆盖默认值</strong>：代码里写着 $K_p=16.71$（500 Hz 带宽），实测电流环却完全失控；录波把运行中的 <code>Kp/Ki</code> 打出来一看竟是 <code>0.066 / 0.044</code>（等效带宽仅 <strong>1.97 Hz</strong>，小了 250 倍！），原来是 <code>Calib_Load()</code> 上电无条件读回了一组历史坏 PI。<strong>教训：Flash 只存物理标定值（零点/方向/齿槽表），控制增益永不盲读覆盖；调环路必把实际生效的 Kp/Ki 放进波形通道验明正身。</strong></li>
+    <li><strong>力矩模式空载必然「转速拉满、电压顶死」</strong>：没有速度环时任何非零 $I_q$ 都会让电机加速到反电势吃光母线电压（~900 rpm），随后 $U_q$ 饱和、PI 失控。<strong>正确姿势：调电流环必须堵转且用 $I_d$ 阶跃调</strong>（$\omega=0$ 零反电势，永不饱和）。同时 9 mA RMS 的平坦白噪声（0.9% 额定）已是采样本底，<strong>绝对不要在电流环里加低通滤波</strong>，否则直接砍掉带宽。</li>
+  </ul>
+
+  <h3>3. 齿槽补偿「标定成功但毫无效果」的 4 重硬伤</h3>
+  <p>项目中曾多次跑完齿槽标定（显示成功、幅值正常），但电机低速顿挫毫无改善，代码体检直接挖出 4 个叠加硬伤：</p>
+  <table class="sv-table">
+    <thead>
+      <tr><th>硬伤</th><th>错误实现</th><th>数学真相与正确改法</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>① 补偿链路没编译</strong></td><td><code>#define COG_ENABLE (0)</code> 把运行时 <code>Cog_Comp()</code> 整段删掉，但标定函数没包在 <code>#if</code> 里</td><td>现象变成「能标定、能存盘、运行时补偿恒为 0」——务必检查条件编译覆盖一致性</td></tr>
+      <tr><td><strong>② 512 点表严重混叠</strong></td><td>按「24 槽 → 24/转」设计 512 点表</td><td>24N28P 每转齿槽周期数 $= \text{LCM}(24,28) = \mathbf{168}$/转（周期 2.143°），512 点表仅 <strong>3.05 点/周期</strong>，3 次以上谐波全混叠</td></tr>
+      <tr><td><strong>③ 3 点平滑砍掉 73% 幅值</strong></td><td>圆周平滑 <code>[0.25, 0.5, 0.25]</code></td><td>在 3.05 点/周期下频响 $H(\omega)=0.5+0.5\cos(2.062)=\mathbf{0.264}$（−11.6 dB），把补偿力度直接削掉 3/4</td></tr>
+      <tr><td><strong>④ 首尾不整除产生 1× 伪脉动</strong></td><td>$512 / 168 = 3.0476$ 非整数</td><td>表首尾相位对不上，低速匀速时每转出现一次伪顿挫。<strong>正解</strong>：表长取齿槽周期整数倍且 ≥8 点/周期，例如机械角 <code>168×8 = 1344</code> 点（索引 <code>(enc_raw*21)>>8</code>），或按电角度取 <code>12×16 = 192</code> 点</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="ch14-4">14.4 I/F 强拖 → SMO 无感闭环切换踩坑全记录</h2>
+  <p>无感切换不是一个「瞬时开关」，而是两套控制系统的<strong>三处连续性握手（角度连续、电流连续、转速反馈连续）</strong>。从「切三次崩三次」到「稳定丝滑切入」，实测踩过 6 个决定成败的核心坑：</p>
+
+  <table class="sv-table">
+    <thead>
+      <tr><th>坑位</th><th>现象</th><th>机理与实测证据</th><th>根治方案</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>坑 S1 ★★★<br>中断跑不完</strong></td><td>I/F→SMO 时好时坏，$\hat n$ 剧烈抖动，怎么调增益都没用</td><td>PC13 探针实测 20 kHz ISR 耗时 <strong>42 µs（占空 85%）</strong>！Cortex-M4F 无硬件三角函数指令，每拍 6 次 <code>sinf/cosf</code> + 1 次 <code>atan2f</code> 吃掉 12~18 µs，主循环与观测全被拖垮</td><td><code>_myMath.h</code> 改用 <strong>1024 点查表 + 线性插值</strong>，单次降到 12~15 周期，立省 12~15 µs——<strong>修完切入立刻稳定</strong>，整条调试链收益最大的一刀</td></tr>
+      <tr><td><strong>坑 S2 ★★★<br>无 ALIGN 滑差</strong></td><td>I/F 强拖 110 rpm，实测转速中位数只有 19 rpm（$\sigma=45$）</td><td>未做 ALIGN 时转子初始相位随机，恰好差 90° 时电磁转矩趋近于 0，直接失步滑差</td><td>必须走 <code>ALIGN(1.5 s, 0.30 A) → RAMP(20 rpm/s) → RUN</code>，实测 125→119.1、375→368.2、−125→−124.0 rpm 同步误差 &lt; 5%</td></tr>
+      <tr><td><strong>坑 S3 ★★★<br><code>iq_hold</code> 必然冲车</strong></td><td>切入 SMO 瞬间目标 300 rpm 直接冲到 941 rpm</td><td>I/F 拖 200 rpm 靠低效强拖需要 <strong>0.45 A</strong>，而 SMO 闭环维持同转速仅需 <strong>0.02 A（22 倍差）</strong>！把 0.45 A 直接灌进速度环积分初值，按无感 $K_{p,\text{eff}}=0.000264\,\text{A/rpm}$ 算，必须超调 $0.45/0.000264 = \mathbf{1705\,\text{rpm}}$ 才能刹住</td><td><code>SL_IQ_HOLD_MAX_A</code> 钳位到 <strong>0.03 A</strong>，切入超调从 568 rpm 直降到 114 rpm；改任何限幅必须把前提条件（如 <code>smo_zero_off</code> 是否已标定）写进注释</td></tr>
+      <tr><td><strong>坑 S4 ★★★<br>初值与反馈不同源</strong></td><td>切入瞬间「卡一下」、$I_q$ 暴跌 91%，0.3 s 后反转失锁</td><td>速度斜坡初值 <code>g_sl_spd_ref</code> 填了编码器 <code>n_real</code>（−28 rpm），但闭环后速度反馈用的是 <code>SMO.n_rpm</code>（−298 rpm）→ 第一拍误差 $+270\,\text{rpm}$，速度环疯狂给反力矩；真无感关编码器时 <code>n_real=0</code> 更会直接满输出</td><td>切入时目标斜坡初值与闭环反馈<strong>严格同源</strong>，统一取 <code>SMO.n_rpm</code>（带 NaN 保护与 ±1000 限幅），确保切入第一拍 $e = \hat n - \hat n = 0$</td></tr>
+      <tr><td><strong>坑 S5 ★★<br>低速门槛与连续判据</strong></td><td>60 rpm 误触发切入直接崩；自动切入永远攒不满 4000 拍</td><td>实测 −55 rpm 时 $\hat n$ 抖在 −200~−440 rpm（抖幅是真值 5 倍），轻易骗过 60 rpm 门槛；而 $\hat n$ 有脉动，要求连续 200 ms 全满足最多只能撑 180 拍</td><td>手动切入门槛提高到 <code>SL_CLOSE_N_MIN = 150 rpm</code>（真实转速 &gt; 100 rpm 才不会被抖动骗过）；自动切入改用「<strong>200 ms 窗口内满足率 ≥ 65%</strong>」</td></tr>
+      <tr><td><strong>坑 S6 ★★<br>失锁退回逻辑</strong></td><td>200 rpm 振荡甩出 PLL 后再也没恢复，退回 I/F 时电机猛顿</td><td>失锁路径沿用了切入前的旧 <code>ol_w</code> 且把目标清 0；试图「不停车热重试」失败两次</td><td>接受物理现实：<strong>失锁就该安全停机</strong>；正常降速退出走 <code>Moto_SL_Disengage</code>（接管当前角度与转速再平滑回 I/F）；反转重捕获统一用 $\text{atan2}(E_\beta, E_\alpha) - \text{dir}\cdot\pi/2$</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout">
+    <strong>⚠ 实测录波隐藏陷阱：上位机 CSV 的时间轴可能不可信！</strong>
+    <p>早期用 2 Mbps 串口 + <code>VOFA_DIV=5</code> 录波时，上位机按界面设定的 5000 Hz 生成 Time 列，但串口实际不丢帧速率只有 ~1.98 kHz，导致 <strong>CSV 标称时间 × 2.53 = 真实时间</strong>（所有斜率、时间常数直接差 2.53 倍）。<strong>每次拿到新 CSV 必须先用已知斜坡或 <code>unwrap(wt)</code> 校准时间轴</strong>；工程根治方案是切到 <strong>USB CDC（12 Mbps，5 kHz 稳定不丢帧）</strong>，并在 20 kHz ISR 末尾先查 <code>VOFA_NeedFrame()</code> 按需组帧。</p>
+  </div>
+
+  <h2 id="ch14-5">14.5 实测验收数据与标准上机调试流程</h2>
+  <p>以下是本项目归档 CSV 的核心实测验收数据与判据，可作为同级别云台/关节电机调试时的定量参考：</p>
+
+  <table class="sv-table">
+    <thead>
+      <tr><th>测试项 / 归档数据</th><th>实测工况</th><th>关键量化结果与判据</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>电流环阶跃<br><code>plot_data_10.7_pid.csv</code></td><td>0 → 0.11 A 阶跃 + 手捏负载（设计 500 Hz）</td><td>上升时间 <strong>1.6 ms</strong>（等效带宽 ≈220 Hz）、超调 <strong>16%</strong>、±5% 建立 <strong>4 ms</strong>、稳态噪声 <strong>9 mA RMS</strong>（0.9% 额定）</td></tr>
+      <tr><td>I/F 无对齐 vs 加对齐<br><code>plot_data_10.20_a / b</code></td><td>110~375 rpm 正反转扫描</td><td>无对齐：110 rpm 实测 P50 仅 19 rpm（严重滑差）；加 ALIGN 后：125→119.1、375→368.2、−125→−124.0（<strong>同步判据：P50 误差 &lt; 5%</strong>）</td></tr>
+      <tr><td>SMO 锁相精度<br><code>plot_data_10.20_c / d</code></td><td>25 / 100 / 200 rpm 分段跟踪</td><td>100 rpm 段角差 $\sigma = \mathbf{0.18\,\text{rad}}$（≈10°电角度，<strong>锁住判据：$\sigma &lt; 0.3\,\text{rad}$</strong>）；SMO 固定零偏必须在<strong>有感恒速</strong>下标定（I/F 下 <code>wt</code> 混入了滑差角 $\delta$）</td></tr>
+      <tr><td>代码架构体检<br><code>2026-11-10</code></td><td>9,756 行业务代码、62 条命令、20 kHz 调度</td><td>切模式铁律：<code>Moto_Set_Mode()</code> 入口第一行必置 <code>State = moto_Stop</code>，<code>0x01</code> 为唯一手动启动入口；安全底线必须补齐母线欠压/过压 trip、运行期 <code>nFAULT</code> 轮询与软件过流停机</td></tr>
+    </tbody>
+  </table>
+
+  <h3>标准上机调试 4 步流（新板/新固件照做）</h3>
+  <ol>
+    <li><strong>第 0 步 · 硬件与中断体检</strong>：上电前测 <code>GND↔PGND</code> 导通与各相桥臂对地阻值；通电后先用 <code>0x60</code> 读 STSPIN32G4 <code>STATUS</code>，并用 <code>PC13</code> 探针确认 20 kHz ISR 高电平 &lt; 35 µs（&lt; 70%）。</li>
+    <li><strong>第 1 步 · 首次校准</strong>：<code>0x5E</code> 设实测母线电压 → <code>0x05</code> 电流零点校准 → <code>0x54</code> 一键正反双向零点与编码器方向标定（自动存 Flash）。</li>
+    <li><strong>第 2 步 · 有感逐环闭环</strong>：先 <code>0x07</code> 电流环（堵转用 $I_d$ 测阶跃）→ 再 <code>0x08</code> 速度环（确认 4 kHz 测速无野值尖峰）→ 再 <code>0x09</code> 位置环（1 kHz 梯形轨迹）。需要极低速平滑时再跑 <code>0x38</code> 齿槽标定。</li>
+    <li><strong>第 3 步 · 无感 SMO 切换</strong>：先在有感恒速下用 <code>0x5C</code> 标定 SMO 零偏 → 切 <code>0x66</code> 无感速度环 → <code>0x01</code> 使能 → 给定转速 &gt; 160 rpm，观察组 5 波形中的 $\hat n$、$E_{\text{mag}}$ 与 <code>pll_err</code>，由自动窗口（<code>0x6C=1</code>）或手动（<code>0x67</code>）切入 SMO 闭环。</li>
+  </ol>
+</section>
+
 <footer class="site-footer">
-  <p><b>v2.5</b> · FOC 学习站 · 用视觉、推导与代码理解磁场定向控制 · 建议使用 Chrome/Edge 浏览</p>
-  <p class="ver-note">本版更新：<b>新增第 13 章「SMO + PLL 全流程推导」</b>（滑模观测器 + 锁相环端到端推导、Ts=50 µs 差分方程、HAL 风格 C 代码、4310 增益速查表、2 个交互动画）；<b>第 10~12 章「无感控制」系列</b>（从有感到无感手册 / 公式推导手册 / 符号总表，各含交互动画）；<b>新增第 9 章「电机参数详解」</b>（Kt/Ke/扭矩/反电动势公式、电压预算、3 个交互动画、参数自检 C 脚本）；<b>全站 4310 算例已按规格书统一口径</b>（线电阻 10.7 Ω→相 5.35 Ω、KV=54 → Kt 峰值 0.217 N·m/A、ψ_f=10.3 mWb、p=14）；4.3.1 扇区法与 4.9 节浮点边界修正同前</p>
+  <p><b>v2.6</b> · FOC 学习站 · 用视觉、推导与代码理解磁场定向控制 · 建议使用 Chrome/Edge 浏览</p>
+  <p class="ver-note">本版更新：<b>新增第 14 章「24V 4310 工程总结与踩坑手册」</b>（涵盖 STSPIN32G4 硬件/PCB 复盘、采样与零点标定、电流环与齿槽补偿 4 重硬伤、I/F→SMO 切换 6 大实战坑、实测 CSV 验收判据与 USB OTA 架构）；<b>全站性能优化</b>（KaTeX 按章懒渲染 + 空闲补齐、CSS <code>content-visibility: auto</code>、36 画布合并为单一共享 IntersectionObserver + rAF 合帧去抖、后台零空转、清理 1.39 MB 冗余单文件备份）；同步保留第 1~13 章全部交互动画与推导。</p>
 </footer>
 
 </main>
@@ -5841,12 +5983,12 @@ $$z_{eq} = e + \bigl(R_s^{real} - R_s^{hat}\bigr)i$$
   <div id="lightbox-hint">点击任意处或按 Esc 关闭</div>
 </div>
 
-<script src="js/perf.js?v=20260927a"></script>
-<script src="js/main.js?v=20260927a"></script>
-<script src="js/params.js?v=20260927a"></script>
-<script src="js/wugan.js?v=20260927a"></script>
-<script src="js/smo.js"></script>
-<script src="js/toc.js?v=20260927a"></script>
-<script src="js/cursor.js?v=20260927a"></script>
+<script defer src="js/perf.js?v=20261209a"></script>
+<script defer src="js/main.js?v=20261209a"></script>
+<script defer src="js/params.js?v=20261209a"></script>
+<script defer src="js/wugan.js?v=20261209a"></script>
+<script defer src="js/smo.js?v=20261209a"></script>
+<script defer src="js/toc.js?v=20261209a"></script>
+<script defer src="js/cursor.js?v=20261209a"></script>
 </body>
 </html>

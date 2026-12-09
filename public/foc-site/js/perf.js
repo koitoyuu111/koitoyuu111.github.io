@@ -1,92 +1,215 @@
 /* ============================================================
-   性能优化（2026-09-26）
-   背景：本站有 35 个画布动画，但 main.js 里没有任何"离屏暂停"，
-        实测滚到正文中段时 35 个画布全在视口外，仍有 616 次/秒的动画回调、
-        约 164 ms/s 的 JS 开销（≈16% CPU）+ 长任务 → 明显卡顿。
-
-   两条措施：
-   ① 全局限帧 30 fps —— 所有动画共用一个节拍（原来各自 60 fps）
-   ② 离屏画布不绘制 —— 视口外的画布，把"会真正光栅化"的绘制调用换成空操作；
-      数学状态照常推进（save/restore/beginPath/arc 等状态类调用不拦截），
-      回到视口后第一帧自然重画，观感无差别。
-      前提已验证：main.js / params.js / wugan.js 都不读画布像素（getImageData/toDataURL 均为 0 次）。
+   性能优化（2026-09-26 / 2026-12 深度优化）
+   措施：
+   ① 全局限帧 30 fps + 配对 cancelAnimationFrame + 后台标签页零空转
+   ② 离屏画布静音：合并为单一共享 IntersectionObserver（原 36 个独立实例）
+      + requestRedraw 合帧去抖（避免滚过多个画布时连发多次全局重绘）
+   ③ KaTeX 按章懒渲染：首屏只渲染可见章节，其余章节在滚近时立即渲染、
+      空闲时 via requestIdleCallback 分批渲染，彻底消除进站长任务卡顿
    ============================================================ */
 (function () {
   'use strict';
 
-  /* ---------- ① 全局限帧 ---------- */
+  /* ---------- ① 全局限帧 + 后台暂停 + 可取消 ---------- */
   var FPS = 30;
   var INTERVAL = 1000 / FPS;
   var _raf = window.requestAnimationFrame.bind(window);
+  var nextId = 1;
   var queue = [];
+  var cancelled = Object.create(null);
   var pending = false;
   var last = 0;
 
   window.requestAnimationFrame = function (cb) {
-    queue.push(cb);
-    if (!pending) { pending = true; _raf(flush); }
-    return queue.length;
+    var id = nextId++;
+    queue.push({ id: id, cb: cb });
+    if (!pending && !document.hidden) {
+      pending = true;
+      _raf(flush);
+    }
+    return id;
+  };
+
+  window.cancelAnimationFrame = function (id) {
+    if (id) cancelled[id] = true;
   };
 
   function flush(t) {
     pending = false;
+    if (document.hidden) return;
     if (!last || t - last >= INTERVAL) {
       last = t;
       var list = queue.splice(0, queue.length);
       for (var i = 0; i < list.length; i++) {
-        try { list[i](t); } catch (e) { /* 单个动画出错不影响其它 */ }
+        var item = list[i];
+        if (cancelled[item.id]) {
+          delete cancelled[item.id];
+          continue;
+        }
+        try { item.cb(t); } catch (e) { /* 单个动画出错不影响其它 */ }
       }
     }
-    if (queue.length) { pending = true; _raf(flush); }
+    if (queue.length && !document.hidden) {
+      pending = true;
+      _raf(flush);
+    }
   }
 
-  /* ---------- ② 离屏画布不绘制 ---------- */
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) {
+      last = 0;
+      if (queue.length && !pending) {
+        pending = true;
+        _raf(flush);
+      }
+    }
+  });
+
+  /* ---------- ② 离屏画布静音（单一共享 IntersectionObserver） ---------- */
   var DRAW = ['clearRect', 'fillRect', 'strokeRect', 'fill', 'stroke',
               'fillText', 'strokeText', 'drawImage', 'putImageData'];
+  var noop = function () {};
+  var redrawScheduled = false;
 
-  /* 画布"重回视口"时广播一次 canvas-redraw。
-     为什么需要：静音期间动画的绘制调用被吞掉了（例如主题切换时各动画监听
-     'canvas-theme-change' 调的 draw()）。对"默认暂停"的动画来说，之后 tick
-     不再每帧 draw()，滚回来就永远停留在旧配色 —— 广播一次让它补画一帧。 */
   function requestRedraw() {
-    try { document.dispatchEvent(new CustomEvent('canvas-redraw')); } catch (e) { /* 忽略 */ }
+    if (redrawScheduled) return;
+    redrawScheduled = true;
+    _raf(function () {
+      redrawScheduled = false;
+      try { document.dispatchEvent(new CustomEvent('canvas-redraw')); } catch (e) { /* 忽略 */ }
+    });
   }
 
   function initCanvasMute() {
     if (typeof IntersectionObserver === 'undefined') return;
     var list = [].slice.call(document.querySelectorAll('canvas'));
-    list.forEach(function (cv) {
-      // 标了 data-no-mute 的画布（如鼠标拖尾覆盖层）不参与静音 —— 它本身就不绘制重内容
-      if (cv.dataset && cv.dataset.noMute) return;
-      var ctx = null;
-      try { ctx = cv.getContext('2d'); } catch (e) { return; }
-      if (!ctx) return;
-      var orig = {};
-      DRAW.forEach(function (m) { if (typeof ctx[m] === 'function') orig[m] = ctx[m]; });
-      var muted = null;
-      function setMuted(on) {
-        if (muted === on) return;
-        muted = on;
-        DRAW.forEach(function (m) {
-          if (!orig[m]) return;
-          ctx[m] = on ? function () {} : orig[m];
-        });
+    if (!list.length) return;
+
+    var stateMap = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+    var io = new IntersectionObserver(function (entries) {
+      var needRedraw = false;
+      for (var i = 0; i < entries.length; i++) {
+        var e = entries[i];
+        var st = stateMap ? stateMap.get(e.target) : e.target.__perfState;
+        if (!st) continue;
+        var shouldMute = !e.isIntersecting;
+        if (st.muted !== shouldMute) {
+          st.muted = shouldMute;
+          for (var j = 0; j < DRAW.length; j++) {
+            var m = DRAW[j];
+            if (!st.orig[m]) continue;
+            st.ctx[m] = shouldMute ? noop : st.orig[m];
+          }
+        }
+        if (e.isIntersecting) needRedraw = true;
       }
-      new IntersectionObserver(function (entries) {
-        entries.forEach(function (e) {
-          setMuted(!e.isIntersecting);
-          if (e.isIntersecting) requestRedraw();
-        });
-      }, { rootMargin: '240px 0px' }).observe(cv);
-    });
+      if (needRedraw) requestRedraw();
+    }, { rootMargin: '240px 0px' });
+
+    for (var i = 0; i < list.length; i++) {
+      var cv = list[i];
+      if (cv.dataset && cv.dataset.noMute) continue;
+      var ctx = null;
+      try { ctx = cv.getContext('2d'); } catch (e) { continue; }
+      if (!ctx) continue;
+      var orig = {};
+      for (var j = 0; j < DRAW.length; j++) {
+        var m = DRAW[j];
+        if (typeof ctx[m] === 'function') orig[m] = ctx[m];
+      }
+      var st = { ctx: ctx, orig: orig, muted: null };
+      if (stateMap) stateMap.set(cv, st);
+      else cv.__perfState = st;
+      io.observe(cv);
+    }
   }
+
+  /* ---------- ③ KaTeX 按章懒渲染 ---------- */
+  var KATEX_OPTS = {
+    delimiters: [
+      { left: '$$', right: '$$', display: true },
+      { left: '$', right: '$', display: false }
+    ],
+    throwOnError: false
+  };
+  var katexInited = false;
+
+  function renderSectionMath(sec) {
+    if (!sec || sec.dataset.katexDone === '1') return;
+    if (typeof window.renderMathInElement !== 'function') return;
+    sec.dataset.katexDone = '1';
+    try {
+      window.renderMathInElement(sec, KATEX_OPTS);
+    } catch (e) { /* 忽略单个公式异常 */ }
+  }
+
+  function initLazyKatex() {
+    if (katexInited || typeof window.renderMathInElement !== 'function') return;
+    katexInited = true;
+
+    var sections = [].slice.call(document.querySelectorAll('section.chapter'));
+    if (!sections.length) {
+      window.renderMathInElement(document.body, KATEX_OPTS);
+      return;
+    }
+
+    // 如果 URL 带 hash，立刻渲染目标所在章
+    function renderHashTarget() {
+      var hash = location.hash ? location.hash.slice(1) : '';
+      if (!hash) return;
+      var target = document.getElementById(hash);
+      if (target) {
+        var sec = target.closest ? target.closest('section.chapter') : null;
+        if (sec) renderSectionMath(sec);
+      }
+    }
+    renderHashTarget();
+    window.addEventListener('hashchange', renderHashTarget);
+
+    // 视口附近章节优先渲染
+    if (typeof IntersectionObserver !== 'undefined') {
+      var katexIO = new IntersectionObserver(function (entries) {
+        for (var i = 0; i < entries.length; i++) {
+          if (entries[i].isIntersecting) {
+            renderSectionMath(entries[i].target);
+            katexIO.unobserve(entries[i].target);
+          }
+        }
+      }, { rootMargin: '800px 0px' });
+      for (var i = 0; i < sections.length; i++) {
+        katexIO.observe(sections[i]);
+      }
+    }
+
+    // 后台空闲时逐章补齐剩余章节，确保搜索/打印完整且不阻塞交互
+    var pendingIdx = 0;
+    function renderNextIdle() {
+      while (pendingIdx < sections.length && sections[pendingIdx].dataset.katexDone === '1') {
+        pendingIdx++;
+      }
+      if (pendingIdx >= sections.length) return;
+      renderSectionMath(sections[pendingIdx++]);
+      scheduleIdle(renderNextIdle);
+    }
+    function scheduleIdle(fn) {
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(fn, { timeout: 1500 });
+      } else {
+        setTimeout(fn, 120);
+      }
+    }
+    scheduleIdle(renderNextIdle);
+  }
+
+  window.__initLazyKatex = initLazyKatex;
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initCanvasMute);
+    document.addEventListener('DOMContentLoaded', function () {
+      initCanvasMute();
+      initLazyKatex();
+    });
   } else {
     initCanvasMute();
+    initLazyKatex();
   }
-
-  /* 切到后台标签页时重置节拍，回来不追赶 */
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) last = 0; });
 })();

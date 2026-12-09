@@ -123,6 +123,11 @@ body.nav-collapsed #btn-toc-toggle { left: 8px; }
   transition: margin-left .25s ease;
 }
 .chapter { padding-top: 48px; }
+/* 跳过视口外超长章节的布局与绘制，显著降低首屏渲染耗时 */
+section.chapter:not(#ch0) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 3200px;
+}
 .chapter h1 {
   font-size: 30px; color: var(--text);
   padding-bottom: 14px; margin-bottom: 22px;
