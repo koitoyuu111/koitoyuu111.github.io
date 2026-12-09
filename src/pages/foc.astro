@@ -27,9 +27,10 @@ const FOC_ASSET_VER = Date.now().toString(36);
 	description="9 章交互式 FOC 学习站：从电机与磁场的直觉，到 Clarke / Park 变换、SVPWM 扇区法、完整 FOC 环路，再到驱动板拓扑与 STM32G4 外设实战，含大量可交互动画与公式推导。"
 	disableBgEffect={true}
 >
-	<!-- Navbar：与 MainGridLayout 保持一致的包裹结构 -->
+	<!-- Navbar：与 MainGridLayout 保持一致的包裹结构；加 data-no-swup 确保从 FOC 独立页切回主站时完整恢复三栏布局 -->
 	<div
 		id="top-row"
+		data-no-swup
 		class="z-50 pointer-events-none relative transition-all duration-700 max-w-[var(--page-width)] px-0 md:px-4 mx-auto"
 	>
 		<div id="navbar-wrapper" class="pointer-events-auto sticky top-0 transition-all">
