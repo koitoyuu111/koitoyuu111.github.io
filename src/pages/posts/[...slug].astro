@@ -71,6 +71,7 @@ const jsonLd = {
 		url: Astro.site,
 	},
 	datePublished: formatDateToYYYYMMDD(entry.data.published),
+	...(entry.data.updated && { dateModified: formatDateToYYYYMMDD(entry.data.updated) }),
 	inLanguage: entry.data.lang
 		? entry.data.lang.replace("_", "-")
 		: siteConfig.lang.replace("_", "-"),
@@ -643,22 +644,23 @@ const jsonLd = {
         </a>
     </div>
 
-    <!-- 移动端 TOC 抽屉 -->
+    <!-- 非超宽屏（< 1800px / 3xl）TOC 抽屉，补齐 1024px~1799px 桌面端的目录入口 -->
     {headings.length > 0 && (
-        <div id="mobile-toc-wrapper" class="lg:hidden">
+        <div id="mobile-toc-wrapper" class="3xl:hidden">
             <!-- 悬浮按钮 -->
             <button id="mobile-toc-btn"
-                    class="fixed bottom-24 left-4 z-50 w-11 h-11 rounded-xl bg-[var(--card-bg)] border border-[var(--line-divider)] shadow-lg flex items-center justify-center text-[var(--primary)] active:scale-95 transition-transform"
-                    aria-label="打开目录">
+                    class="fixed bottom-24 left-4 z-50 w-11 h-11 rounded-xl bg-[var(--card-bg)] border border-[var(--line-divider)] shadow-lg flex items-center justify-center text-[var(--primary)] hover:border-[var(--primary)] active:scale-95 transition-all"
+                    aria-label="打开目录"
+                    title="文章目录">
                 <Icon name="material-symbols:format-list-bulleted" class="text-[1.25rem]" />
             </button>
 
             <!-- 遮罩层 -->
             <div id="mobile-toc-overlay" class="fixed inset-0 z-[60] bg-black/50 opacity-0 pointer-events-none transition-opacity duration-300"></div>
 
-            <!-- 抽屉 -->
+            <!-- 抽屉（移动端底部全宽，中等及以上屏幕左下角浮卡） -->
             <div id="mobile-toc-drawer"
-                 class="fixed bottom-0 left-0 right-0 z-[70] max-h-[70vh] bg-[var(--card-bg)] rounded-t-2xl shadow-2xl transform translate-y-full transition-transform duration-300 ease-out flex flex-col">
+                 class="fixed bottom-0 left-0 right-0 md:bottom-4 md:left-4 md:right-auto md:w-80 z-[70] max-h-[70vh] bg-[var(--card-bg)] rounded-t-2xl md:rounded-2xl md:border md:border-[var(--line-divider)] shadow-2xl transform translate-y-full md:translate-y-[calc(100%+2rem)] transition-transform duration-300 ease-out flex flex-col">
                 <div class="flex items-center justify-between px-5 py-4 border-b border-[var(--line-divider)]">
                     <div class="flex items-center gap-2">
                         <Icon name="material-symbols:format-list-bulleted" class="text-[1.25rem] text-[var(--primary)]" />
@@ -700,15 +702,17 @@ const jsonLd = {
 
                 function openDrawer() {
                     overlay.classList.remove('opacity-0', 'pointer-events-none');
-                    drawer.classList.remove('translate-y-full');
+                    drawer.classList.remove('translate-y-full', 'md:translate-y-[calc(100%+2rem)]');
                     document.body.style.overflow = 'hidden';
                 }
 
                 function closeDrawer() {
                     overlay.classList.add('opacity-0', 'pointer-events-none');
-                    drawer.classList.add('translate-y-full');
+                    drawer.classList.add('translate-y-full', 'md:translate-y-[calc(100%+2rem)]');
                     document.body.style.overflow = '';
                 }
+
+                window._closeMobileTocDrawer = closeDrawer;
 
                 btn.addEventListener('click', openDrawer);
                 overlay.addEventListener('click', closeDrawer);
@@ -725,9 +729,14 @@ const jsonLd = {
 
             bindMobileToc();
 
-            // Swup 兼容（全局只注册一次，避免重复绑定；页面切换前恢复滚动）
+            // Swup 兼容与 ESC 关闭（全局只注册一次，避免重复绑定；页面切换前恢复滚动）
             if (!window._mobileTocSwupBound) {
                 window._mobileTocSwupBound = true;
+                document.addEventListener('keydown', function(e) {
+                    if (e.key === 'Escape' && typeof window._closeMobileTocDrawer === 'function') {
+                        window._closeMobileTocDrawer();
+                    }
+                });
                 document.addEventListener('swup:willReplaceContent', function() {
                     document.body.style.overflow = '';
                 });

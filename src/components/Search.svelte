@@ -1,4 +1,5 @@
 <script lang="ts">
+import { onMount } from "svelte";
 import Icon from "@iconify/svelte";
 import { url } from "@utils/url-utils.ts";
 
@@ -17,10 +18,23 @@ let result: SearchResult[] = [];
 let isSearching = false;
 let noResults = false;
 let pagefind: any = null;
+let pagefindFailed = false;
+let desktopInput: HTMLInputElement;
+let mobileInput: HTMLInputElement;
+
+const closePanel = () => {
+	const panel = document.getElementById("search-panel");
+	panel?.classList.add("float-panel-closed");
+};
 
 const togglePanel = () => {
 	const panel = document.getElementById("search-panel");
-	panel?.classList.toggle("float-panel-closed");
+	if (!panel) return;
+	const willOpen = panel.classList.contains("float-panel-closed");
+	panel.classList.toggle("float-panel-closed");
+	if (willOpen) {
+		setTimeout(() => mobileInput?.focus(), 50);
+	}
 };
 
 const setPanelVisibility = (show: boolean, isDesktop: boolean): void => {
@@ -34,6 +48,14 @@ const setPanelVisibility = (show: boolean, isDesktop: boolean): void => {
 	}
 };
 
+const escapeHtml = (text: string): string =>
+	text
+		.replace(/&/g, "&amp;")
+		.replace(/</g, "&lt;")
+		.replace(/>/g, "&gt;")
+		.replace(/"/g, "&quot;")
+		.replace(/'/g, "&#39;");
+
 const highlightText = (text: string, keyword: string): string => {
 	if (!keyword) return text;
 	const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -41,8 +63,42 @@ const highlightText = (text: string, keyword: string): string => {
 	return text.replace(regex, "<mark>$1</mark>");
 };
 
+const loadPagefind = async () => {
+	if (pagefind) return pagefind;
+	if (pagefindFailed) return null;
+
+	const win = window as any;
+	if (win.__pagefindInstance) {
+		pagefind = win.__pagefindInstance;
+		return pagefind;
+	}
+
+	try {
+		// Pagefind v1.x 输出标准 ES Module，需通过动态 import 加载
+		const pagefindUrl = url("/pagefind/pagefind.js");
+		const mod = await import(/* @vite-ignore */ pagefindUrl);
+		if (mod?.init) {
+			await mod.init();
+		}
+		if (typeof mod?.search === "function") {
+			win.__pagefindInstance = mod;
+			pagefind = mod;
+			return pagefind;
+		}
+		throw new Error("Invalid Pagefind module");
+	} catch (e) {
+		console.warn("Pagefind not available, falling back to RSS search", e);
+		pagefindFailed = true;
+		pagefind = null;
+		return null;
+	}
+};
+
 const search = async (keyword: string, isDesktop: boolean): Promise<void> => {
-	if (!keyword || keyword.length < 2) {
+	const trimmed = keyword.trim();
+	const hasCjk = /[\u4e00-\u9fff]/.test(trimmed);
+	// 中文支持单字搜索，纯英文/数字至少 2 个字符避免结果过噪
+	if (!trimmed || (!hasCjk && trimmed.length < 2)) {
 		setPanelVisibility(false, isDesktop);
 		result = [];
 		noResults = false;
@@ -52,46 +108,26 @@ const search = async (keyword: string, isDesktop: boolean): Promise<void> => {
 	isSearching = true;
 
 	try {
-		// 懒加载 Pagefind（使用 script 标签方式避免 Vite 构建时解析）
-		if (!pagefind) {
-			try {
-				// 检查 Pagefind 是否已加载
-				if (!(window as any).__pagefind) {
-					await new Promise<void>((resolve, reject) => {
-						const script = document.createElement('script');
-						script.src = '/pagefind/pagefind.js';
-						script.onload = () => resolve();
-						script.onerror = () => reject(new Error('Failed to load Pagefind'));
-						document.head.appendChild(script);
-					});
-					(window as any).__pagefind = true;
-				}
-				pagefind = (window as any).pagefind;
-				if (pagefind?.init) await pagefind.init();
-			} catch (e) {
-				console.warn("Pagefind not available, falling back to RSS search");
-				pagefind = null;
-			}
-		}
+		const pf = await loadPagefind();
 
-		if (pagefind) {
+		if (pf) {
 			// 使用 Pagefind 搜索
-			const searchResult = await pagefind.search(keyword, {
-				threshold: 0.5,
-			});
+			const searchResult = await pf.search(trimmed);
 
 			const results = await Promise.all(
 				searchResult.results.slice(0, 10).map(async (r: any) => {
 					const data = await r.data();
+					const rawExcerpt = data.excerpt || escapeHtml(data.content?.substring(0, 150) || "");
+					// Pagefind 自身的 excerpt 已包含 <mark> 高亮，避免重复包裹
+					const excerpt = rawExcerpt.includes("<mark>")
+						? rawExcerpt
+						: highlightText(rawExcerpt, trimmed);
 					return {
 						url: url(data.url),
 						meta: {
 							title: data.meta?.title || data.url,
 						},
-						excerpt: highlightText(
-							data.excerpt || data.content?.substring(0, 150) || "",
-							keyword
-						),
+						excerpt,
 						urlPath: data.url,
 					};
 				})
@@ -99,7 +135,7 @@ const search = async (keyword: string, isDesktop: boolean): Promise<void> => {
 
 			result = results;
 		} else {
-			// Fallback: RSS 搜索
+			// Fallback: RSS 搜索（dev 模式无 pagefind 索引时使用）
 			const response = await fetch("/rss.xml");
 			const text = await response.text();
 			const parser = new DOMParser();
@@ -128,7 +164,7 @@ const search = async (keyword: string, isDesktop: boolean): Promise<void> => {
 				};
 			});
 
-			const keywordLower = keyword.toLowerCase();
+			const keywordLower = trimmed.toLowerCase();
 			result = posts
 				.filter((post) => {
 					const searchText =
@@ -156,13 +192,13 @@ const search = async (keyword: string, isDesktop: boolean): Promise<void> => {
 						meta: {
 							title: post.title,
 						},
-						excerpt: highlightText(excerpt, keyword),
-						urlPath: `/posts/${post.link}`,
+						excerpt: highlightText(escapeHtml(excerpt), trimmed),
+						urlPath: `/posts/${post.link}/`,
 					};
 				});
 		}
 
-		noResults = keyword.length > 0 && result.length === 0;
+		noResults = trimmed.length > 0 && result.length === 0;
 		setPanelVisibility(result.length > 0 || noResults, isDesktop);
 	} catch (error) {
 		console.error("Search error:", error);
@@ -183,6 +219,45 @@ const debouncedSearch = (keyword: string, isDesktop: boolean) => {
 
 $: debouncedSearch(keywordDesktop, true);
 $: debouncedSearch(keywordMobile, false);
+
+onMount(() => {
+	const handleKeydown = (e: KeyboardEvent) => {
+		// FOC 学习站有独立的 Ctrl+K / `/` 转发逻辑，不抢占
+		if (document.getElementById("foc-frame")) return;
+
+		if (e.key === "Escape") {
+			closePanel();
+			return;
+		}
+
+		const isCtrlK = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k";
+		const t = e.target as HTMLElement | null;
+		const isTyping =
+			t?.tagName === "INPUT" ||
+			t?.tagName === "TEXTAREA" ||
+			t?.tagName === "SELECT" ||
+			t?.isContentEditable;
+		const isSlash = e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && !isTyping;
+
+		if (!isCtrlK && !isSlash) return;
+
+		e.preventDefault();
+		if (window.innerWidth >= 1024 && desktopInput) {
+			desktopInput.focus();
+			desktopInput.select();
+		} else {
+			const panel = document.getElementById("search-panel");
+			panel?.classList.remove("float-panel-closed");
+			setTimeout(() => mobileInput?.focus(), 50);
+		}
+	};
+
+	document.addEventListener("keydown", handleKeydown);
+	return () => {
+		document.removeEventListener("keydown", handleKeydown);
+		clearTimeout(searchTimeout);
+	};
+});
 </script>
 
 <!-- search bar for desktop view -->
@@ -196,9 +271,9 @@ $: debouncedSearch(keywordMobile, false);
         浅色模式下基本看不清。这里显式给 placeholder 定色并整体提高对比度。
     -->
     <Icon icon="material-symbols:search" class="absolute text-[1.25rem] pointer-events-none ml-3 transition my-auto text-black/45 dark:text-white/50"></Icon>
-    <input placeholder="搜索文章..." bind:value={keywordDesktop} on:focus={() => search(keywordDesktop, true)}
-           class="transition-all pl-10 text-sm bg-transparent outline-0
-         h-full w-40 focus:w-52 text-black/75 dark:text-white/75
+    <input bind:this={desktopInput} placeholder="搜索文章... (Ctrl+K)" bind:value={keywordDesktop} on:focus={() => search(keywordDesktop, true)}
+           class="transition-all pl-10 pr-3 text-sm bg-transparent outline-0
+         h-full w-44 focus:w-56 text-black/75 dark:text-white/75
          placeholder:text-black/55 dark:placeholder:text-white/65"
     >
 </div>
@@ -219,7 +294,7 @@ top-20 left-4 md:left-[unset] right-4 shadow-2xl rounded-2xl p-2">
       dark:bg-white/5 dark:hover:bg-white/10 dark:focus-within:bg-white/10
   ">
         <Icon icon="material-symbols:search" class="absolute text-[1.25rem] pointer-events-none ml-3 transition my-auto text-black/45 dark:text-white/50"></Icon>
-        <input placeholder="搜索文章..." bind:value={keywordMobile}
+        <input bind:this={mobileInput} placeholder="搜索文章..." bind:value={keywordMobile}
                class="pl-10 absolute inset-0 text-sm bg-transparent outline-0
                focus:w-60 text-black/75 dark:text-white/75
                placeholder:text-black/55 dark:placeholder:text-white/65"
@@ -238,12 +313,13 @@ top-20 left-4 md:left-[unset] right-4 shadow-2xl rounded-2xl p-2">
     {#if !isSearching}
         {#each result as item}
             <a href={item.url}
+               on:click={closePanel}
                class="transition first-of-type:mt-2 lg:first-of-type:mt-0 group block
            rounded-xl text-lg px-3 py-2 hover:bg-[var(--btn-plain-bg-hover)] active:bg-[var(--btn-plain-bg-active)]">
                 <div class="transition text-90 inline-flex font-bold group-hover:text-[var(--primary)]">
                     {item.meta.title}<Icon icon="fa6-solid:chevron-right" class="transition text-[0.75rem] translate-x-1 my-auto text-[var(--primary)]"></Icon>
                 </div>
-                <div class="transition text-xs text-white mb-1 font-mono">
+                <div class="transition text-xs text-black/45 dark:text-white/45 mb-1 font-mono">
                     {item.urlPath}
                 </div>
                 <div class="transition text-sm text-50">

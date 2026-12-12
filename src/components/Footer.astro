@@ -1,60 +1,68 @@
 ---
 
 import { profileConfig, siteConfig } from "../config";
-const startYear = 2024;
+const siteStartDate = siteConfig.siteStartDate || "2026-06-01";
+const parsedStartYear = new Date(siteStartDate).getFullYear();
+const startYear = Number.isNaN(parsedStartYear) ? 2026 : parsedStartYear;
 const buildYear = new Date().getFullYear();
-const siteStartDate = siteConfig.siteStartDate || "2025-01-01";
 ---
 
 <div class="transition border-t border-black/10 dark:border-white/15 my-10 border-dashed mx-32"></div>
 <div class="transition border-dashed border-[oklch(85%_0.01_var(--hue))] dark:border-white/15 rounded-2xl mb-12 flex flex-col items-center justify-center px-6">
     <div class="transition text-50 text-sm text-center">
-        &copy; <span id="copyright-year">{startYear}{buildYear > startYear ? ` - ${buildYear}` : ''}</span> {profileConfig.name}，采用
-        <a class="transition link text-[var(--primary)] font-medium" target="_blank" href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> 许可。
+        &copy; <span class="js-copyright-year">{startYear}{buildYear > startYear ? ` - ${buildYear}` : ''}</span> {profileConfig.name}，采用
+        <a class="transition link text-[var(--primary)] font-medium" target="_blank" rel="noopener noreferrer" href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> 许可。
         <br>
         <a class="transition link text-[var(--primary)] font-medium" href="/about-privacy/">关于 & 隐私政策</a>
         <br>
-        <span id="site-runtime" class="text-black/40 dark:text-white/40">本站已运行 --</span>
+        <span class="js-site-runtime text-black/40 dark:text-white/40">本站已运行 --</span>
         <br>
         由
-        <a class="transition link text-[var(--primary)] font-medium" target="_blank" href="https://astro.build">Astro</a> 和
-        <a class="transition link text-[var(--primary)] font-medium" target="_blank" href="https://github.com/saicaca/fuwari">Fuwari</a> 强力驱动
+        <a class="transition link text-[var(--primary)] font-medium" target="_blank" rel="noopener noreferrer" href="https://astro.build">Astro</a> 和
+        <a class="transition link text-[var(--primary)] font-medium" target="_blank" rel="noopener noreferrer" href="https://github.com/saicaca/fuwari">Fuwari</a> 强力驱动
         <br>
     </div>
 </div>
 
-<script is:inline define:vars={{ siteStartDate }}>
+<script is:inline define:vars={{ siteStartDate, startYear }}>
     (function () {
-        const el = document.getElementById('copyright-year');
-        if (el) {
-            const startYear = 2024;
-            const nowYear = new Date().getFullYear();
-            el.textContent = nowYear > startYear ? `${startYear} - ${nowYear}` : String(startYear);
+        const start = new Date(siteStartDate);
+
+        function updateFooterStats() {
+            const now = new Date();
+            const nowYear = now.getFullYear();
+            const yearText = nowYear > startYear ? `${startYear} - ${nowYear}` : String(startYear);
+            document.querySelectorAll('.js-copyright-year').forEach(function (el) {
+                el.textContent = yearText;
+            });
+
+            if (Number.isNaN(start.getTime())) return;
+            let diff = Math.max(0, Math.floor((now.getTime() - start.getTime()) / 1000));
+            const days = Math.floor(diff / 86400);
+            diff -= days * 86400;
+            const hours = Math.floor(diff / 3600);
+            diff -= hours * 3600;
+            const mins = Math.floor(diff / 60);
+            const secs = diff - mins * 60;
+
+            const years = Math.floor(days / 365);
+            const remainDays = days % 365;
+
+            let text = '本站已运行 ';
+            if (years > 0) text += years + ' 年 ';
+            text += remainDays + ' 天 ' + hours + ' 时 ' + mins + ' 分 ' + secs + ' 秒';
+
+            document.querySelectorAll('.js-site-runtime').forEach(function (el) {
+                el.textContent = text;
+            });
         }
 
-        const runtimeEl = document.getElementById('site-runtime');
-        if (runtimeEl && siteStartDate) {
-            const start = new Date(siteStartDate);
-            function update() {
-                const now = new Date();
-                let diff = Math.floor((now.getTime() - start.getTime()) / 1000);
-                const days = Math.floor(diff / 86400);
-                diff -= days * 86400;
-                const hours = Math.floor(diff / 3600);
-                diff -= hours * 3600;
-                const mins = Math.floor(diff / 60);
-                const secs = diff - mins * 60;
+        updateFooterStats();
 
-                const years = Math.floor(days / 365);
-                const remainDays = days % 365;
-
-                let text = '本站已运行 ';
-                if (years > 0) text += years + ' 年 ';
-                text += remainDays + ' 天 ' + hours + ' 时 ' + mins + ' 分 ' + secs + ' 秒';
-                runtimeEl.textContent = text;
-            }
-            update();
-            setInterval(update, 1000);
+        if (!window.__footerRuntimeBound) {
+            window.__footerRuntimeBound = true;
+            setInterval(updateFooterStats, 1000);
+            document.addEventListener('swup:contentReplaced', updateFooterStats);
         }
     })();
 </script>

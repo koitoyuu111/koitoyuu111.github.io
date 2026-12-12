@@ -20,24 +20,42 @@ jobs:
     environment: Production
     
     steps:
+    - name: Check IndexNow configuration
+      id: check_config
+      env:
+        INDEXNOW_KEY: ${{ vars.INDEXNOW_KEY }}
+        INDEXNOW_HOST: ${{ vars.INDEXNOW_HOST }}
+      run: |
+        if [ -z "$INDEXNOW_KEY" ] || [ -z "$INDEXNOW_HOST" ]; then
+          echo "skip=true" >> "$GITHUB_OUTPUT"
+          echo "ℹ️ INDEXNOW_KEY 或 INDEXNOW_HOST 未配置，跳过 IndexNow 构建与提交"
+        else
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+        fi
+
     - name: Checkout repository
+      if: steps.check_config.outputs.skip != 'true'
       uses: actions/checkout@v4
       
     - name: Setup Node.js
+      if: steps.check_config.outputs.skip != 'true'
       uses: actions/setup-node@v4
       with:
-        node-version: '18'
+        node-version: '22'
         
     - name: Setup pnpm
+      if: steps.check_config.outputs.skip != 'true'
       uses: pnpm/action-setup@v4
       with:
         version: 9.15.9
         
     - name: Install dependencies
+      if: steps.check_config.outputs.skip != 'true'
       run: pnpm install --frozen-lockfile
 
     # 恢复上次的提交记录缓存
     - name: Restore IndexNow submission cache
+      if: steps.check_config.outputs.skip != 'true'
       uses: actions/cache/restore@v4
       id: cache-restore
       with:
@@ -47,6 +65,7 @@ jobs:
           indexnow-submitted-
 
     - name: Show cache status
+      if: steps.check_config.outputs.skip != 'true'
       run: |
         if [ "${{ steps.cache-restore.outputs.cache-hit }}" == "true" ]; then
           echo "✅ 缓存命中，已恢复上次提交记录"
@@ -56,9 +75,11 @@ jobs:
         fi
       
     - name: Build site
+      if: steps.check_config.outputs.skip != 'true'
       run: pnpm build
       
     - name: Submit to IndexNow (Incremental)
+      if: steps.check_config.outputs.skip != 'true'
       env:
         INDEXNOW_KEY: ${{ vars.INDEXNOW_KEY }}
         INDEXNOW_HOST: ${{ vars.INDEXNOW_HOST }}
@@ -75,13 +96,13 @@ jobs:
     # 保存更新后的提交记录到缓存
     - name: Save IndexNow submission cache
       uses: actions/cache/save@v4
-      if: always()
+      if: always() && steps.check_config.outputs.skip != 'true'
       with:
         path: .indexnow-submitted.json
         key: indexnow-submitted-${{ github.ref_name }}-${{ github.run_id }}
       
     - name: Report status
-      if: always()
+      if: always() && steps.check_config.outputs.skip != 'true'
       run: |
         echo "IndexNow submission workflow completed"
         if [ -f .indexnow-submitted.json ]; then

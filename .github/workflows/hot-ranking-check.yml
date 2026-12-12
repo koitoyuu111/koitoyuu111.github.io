@@ -1,8 +1,10 @@
 name: Update Post Views
 
 on:
-  schedule:
-    - cron: '0 16 * * *' # UTC 16:00 = Beijing 00:00
+  # 已停用每日定时提交（侧边栏当前未展示热门排行，避免每日产生冗余 commit 与重复部署）
+  # 如需恢复定时更新，可取消下面两行注释：
+  # schedule:
+  #   - cron: '0 16 * * 0' # 每周日 UTC 16:00（北京时间周一 00:00）
   workflow_dispatch:
 
 concurrency:
