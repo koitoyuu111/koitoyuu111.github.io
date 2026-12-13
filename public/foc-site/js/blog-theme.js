@@ -38,6 +38,8 @@
 
   // 上一次应用过的调色板指纹：没变就不重写 <style>（重写会让整篇样式重算，很贵）
   var lastSig = null;
+  // 上一次应用到画布 COL 的主题指纹（含明暗态与 Viz 可用状态，防止仅改 6 个字段导致其余字段残留深色）
+  var lastCanvasSig = null;
 
   // 主站滚动时会频繁改 documentElement.style（Layout 里的 --banner-height-extend），
   // 所以观察回调不能直接做重活：统一走 200ms 尾去抖，读计算样式也不会每帧触发强制重算。
@@ -50,11 +52,33 @@
     }, 200);
   }
 
-  /** 画布配色：只在真的不同时才改并派发重绘事件（派发会让 28 个画布全部重画） */
+  /** 画布配色：明暗切换时完整刷新全部 COL 字段，再覆写主站 6 个桥接色并派发重绘事件 */
   function applyCanvasColors(p) {
     try {
-      if (typeof COL === "undefined" || !COL) return;
+      var themeKey = p.isDark ? "dark" : "light";
+      var hasViz = !!(window.Viz && typeof window.Viz.syncCOL === "function");
+      var canvasBg = p.isDark ? p.codeBg : "#f8fafc";
+      var overrides = {
+        theme: themeKey,
+        accent: p.primary,
+        white: p.text,
+        text: p.text,
+        dim: p.muted,
+        muted: p.muted,
+        grid: p.divider,
+        boxFill: p.cardBg,
+        fb: p.muted,
+        bg: canvasBg,
+      };
+
+      if (typeof COL === "undefined" || !COL) {
+        if (hasViz) window.Viz.syncCOL(null, overrides);
+        return;
+      }
+
+      var colSig = [themeKey, hasViz ? 1 : 0, p.primary, p.text, p.muted, p.divider, p.cardBg, canvasBg].join("|");
       if (
+        lastCanvasSig === colSig &&
         COL.accent === p.primary &&
         COL.white === p.text &&
         COL.dim === p.muted &&
@@ -64,6 +88,17 @@
       ) {
         return;
       }
+      lastCanvasSig = colSig;
+
+      // 先根据明暗态完整刷新全部语义字段（修复浅色模式下 a/b/c/warn/good/faint 等残留深色的问题）
+      if (hasViz) {
+        window.Viz.syncCOL(COL, overrides);
+      } else if (typeof COL_THEMES !== "undefined" && COL_THEMES && COL_THEMES[themeKey]) {
+        Object.assign(COL, COL_THEMES[themeKey]);
+        COL.bg = canvasBg;
+      }
+
+      // 在完整语义调色板上覆写主站的 6 个桥接字段，确保 100% 跟随主站主题色
       COL.accent = p.primary;
       COL.white = p.text;
       COL.dim = p.muted;
@@ -132,11 +167,13 @@
     }
 
     applyCanvasColors({
+      isDark: isDark,
       primary: primary,
       text: text,
       muted: muted,
       divider: divider,
       cardBg: cardBg,
+      codeBg: codeBg,
     });
 
     return true;

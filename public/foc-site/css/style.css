@@ -144,59 +144,394 @@ section.chapter:not(#ch0) {
 strong { color: var(--accent2); }
 a { color: var(--accent2); }
 
-/* ---------- 可视化块 ---------- */
+/* ---------- 可视化块（精密仪器面板风格） ---------- */
 .viz-block {
+  position: relative;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 14px;
   padding: 18px;
-  margin: 20px 0;
+  margin: 22px 0;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, .14);
+  transition: border-color .2s ease, box-shadow .2s ease;
+}
+[data-theme="light"] .viz-block,
+[data-theme="sakura"] .viz-block {
+  box-shadow: 0 3px 16px rgba(15, 23, 42, .06);
+}
+.viz-stage {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  max-width: 100%;
 }
 .viz-canvas-row {
-  display: flex; gap: 14px; flex-wrap: wrap; justify-content: center;
+  position: relative;
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
 }
 .viz-block canvas {
   background: var(--code-bg);
-  border-radius: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
   display: block;
   max-width: 100%;
+  height: auto;
   cursor: zoom-in;
-  transition: filter .15s;
+  transition: border-color .18s ease, box-shadow .18s ease;
 }
-.viz-block canvas:hover { filter: brightness(1.15); }
-.viz-controls {
-  display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
-  margin-top: 14px; padding-top: 12px;
-  border-top: 1px dashed var(--border);
-  font-size: 13px; color: var(--muted);
+.viz-block canvas:hover {
+  border-color: var(--accent);
+  box-shadow: 0 6px 22px color-mix(in srgb, var(--accent) 18%, transparent);
 }
-.viz-controls label { display: flex; align-items: center; gap: 8px; }
-.viz-controls input[type=range] { width: 130px; accent-color: var(--accent); }
-.viz-caption {
-  margin-top: 12px; font-size: 13px; color: var(--muted); line-height: 1.6;
+[data-theme="light"] .viz-block canvas:hover,
+[data-theme="sakura"] .viz-block canvas:hover {
+  border-color: var(--accent);
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--accent) 16%, rgba(15, 23, 42, .08));
 }
-.readout { font-family: monospace; color: var(--accent); font-size: 13px; }
 
-.btn {
-  background: var(--accent); color: var(--btn-text);
-  border: none; border-radius: 6px;
-  padding: 6px 14px; font-size: 13px; font-weight: 600;
-  cursor: pointer; transition: filter .15s;
-}
-.btn:hover { filter: brightness(1.1); }
-.viz-controls .btn {
-  background: var(--panel); color: var(--muted);
+/* 画布右上角全屏放大提示微按钮 */
+.viz-zoom-btn {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--panel) 84%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   border: 1px solid var(--border);
+  border-radius: 7px;
+  cursor: pointer;
+  opacity: .68;
+  transition: opacity .16s ease, color .16s ease, border-color .16s ease, background .16s ease;
 }
-.viz-controls .btn.active {
-  background: var(--accent); color: var(--btn-text);
+.viz-stage > .viz-zoom-btn {
+  top: 10px;
+  right: 10px;
+}
+.viz-block:hover .viz-zoom-btn,
+.viz-zoom-btn:focus-visible {
+  opacity: 1;
+}
+.viz-zoom-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--panel);
+}
+
+/* 仪器控制面板容器（兼容旧版扁平控件与新版分层工具栏/预设/滑块区） */
+.viz-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  padding-top: 13px;
+  border-top: 1px dashed var(--border);
+  font-size: 13px;
+  color: var(--muted);
+}
+.viz-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+/* 分层工具栏：播放 / 单步 / 重置 / 倍速 */
+.viz-toolbar {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.viz-toolbar-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--border);
+  margin: 0 2px;
+}
+
+/* 倍速分段按钮组 */
+.viz-speed-group {
+  display: inline-flex;
+  align-items: center;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 2px;
+  gap: 2px;
+}
+.viz-speed-btn {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid transparent;
+  border-radius: 5px;
+  padding: 3px 8px;
+  font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background .14s ease, color .14s ease, border-color .14s ease;
+}
+.viz-speed-btn:hover {
+  color: var(--text);
+  background: var(--hover-bg);
+}
+.viz-speed-btn.active {
+  background: var(--accent);
+  color: var(--btn-text);
   border-color: var(--accent);
 }
+
+/* 工况预设胶囊行 */
+.viz-presets {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.viz-presets-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: .3px;
+  margin-right: 2px;
+}
+.viz-preset-btn {
+  background: var(--bg2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  cursor: pointer;
+  transition: border-color .15s ease, color .15s ease, background .15s ease, box-shadow .15s ease;
+}
+.viz-preset-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.viz-preset-btn.active {
+  background: var(--accent);
+  color: var(--btn-text);
+  border-color: var(--accent);
+  font-weight: 600;
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+/* 参数滑块网格区 */
+.viz-sliders {
+  flex: 1 1 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px 18px;
+  padding: 10px 12px;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.viz-sliders label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+.viz-sliders .viz-slider-name {
+  flex: 0 0 auto;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+}
+.viz-sliders input[type=range] {
+  flex: 1 1 90px;
+  min-width: 72px;
+  width: auto;
+}
+
+/* 精致滑块轨道与手柄（兼容深/浅/樱花与主站 oklch 主题色） */
+.viz-controls input[type=range] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 136px;
+  height: 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--border) 78%, var(--text) 12%);
+  accent-color: var(--accent);
+  outline: none;
+  cursor: pointer;
+}
+.viz-controls input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--panel);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent), 0 1px 4px rgba(0, 0, 0, .25);
+  transition: transform .12s ease, box-shadow .12s ease;
+}
+.viz-controls input[type=range]::-webkit-slider-thumb:hover {
+  transform: scale(1.14);
+  box-shadow: 0 0 0 4px var(--accent-soft), 0 1px 5px rgba(0, 0, 0, .28);
+}
+.viz-controls input[type=range]::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--panel);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+  transition: transform .12s ease;
+}
+.viz-controls input[type=range]::-moz-range-thumb:hover {
+  transform: scale(1.14);
+}
+.viz-controls select {
+  background: var(--bg2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.viz-controls select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+/* 等宽胶囊实时数值徽章 */
+.viz-val {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 54px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+}
+
+.viz-caption {
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.65;
+}
+
+/* 等宽结构化实时遥测芯片条 */
+.readout {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px 10px;
+  flex-wrap: wrap;
+  max-width: 100%;
+  padding: 5px 11px;
+  border-radius: 8px;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.readout:empty { display: none; }
+.readout-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 12px;
+}
+.readout-chip .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.btn {
+  background: var(--accent);
+  color: var(--btn-text);
+  border: none;
+  border-radius: 7px;
+  padding: 6px 13px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: filter .15s ease, border-color .15s ease, background .15s ease, color .15s ease;
+}
+.btn:hover { filter: brightness(1.08); }
+.viz-controls .btn {
+  background: var(--bg2);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.viz-controls .btn:hover {
+  filter: none;
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.viz-controls .btn.active {
+  background: var(--accent);
+  color: var(--btn-text);
+  border-color: var(--accent);
+}
+.viz-controls .btn.active:hover {
+  filter: brightness(1.06);
+  color: var(--btn-text);
+  background: var(--accent);
+}
 .btn-ghost {
-  background: var(--panel); color: var(--text);
+  background: var(--panel);
+  color: var(--text);
   border: 1px solid var(--border);
 }
 .btn-ghost:hover { filter: none; border-color: var(--accent); }
+
+@media (max-width: 680px) {
+  .viz-block { padding: 13px; }
+  .viz-sliders { grid-template-columns: 1fr; padding: 9px 10px; }
+  .viz-zoom-btn { top: 18px; right: 18px; padding: 3px 7px; font-size: 11px; }
+}
 
 /* ---------- 提示框 ---------- */
 .callout {
@@ -348,9 +683,9 @@ p code, li code {
   body.nav-collapsed #content { margin-left: 12px; }
 }
 
-/* ---------- 设置面板 ---------- */
+/* ---------- 设置面板（位于 #foc-tools 工具条下方，避免独立访问时被遮挡） ---------- */
 #btn-settings {
-  position: fixed; top: 16px; right: 16px; z-index: 200;
+  position: fixed; top: 56px; right: 16px; z-index: 200;
   width: 42px; height: 42px; border-radius: 50%;
   background: var(--panel); color: var(--text);
   border: 1px solid var(--border);
@@ -360,7 +695,7 @@ p code, li code {
 }
 #btn-settings:hover { transform: rotate(40deg); border-color: var(--accent); }
 #settings-panel {
-  position: fixed; top: 70px; right: 16px; z-index: 200;
+  position: fixed; top: 106px; right: 16px; z-index: 200;
   width: 280px;
   background: var(--bg2);
   border: 1px solid var(--border); border-radius: 12px;

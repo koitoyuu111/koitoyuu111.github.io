@@ -1,83 +1,264 @@
 /* ============================================================
-   FOC 学习站 — 全部交互可视化
+   FOC 学习站 — 基础可视化管线 & 第 1~5 章高精交互动图 (main.js)
+   ------------------------------------------------------------
+   架构说明：
+   1. 全面对接 window.Viz (viz-core.js) 2× HiDPI 管线、三态语义
+      调色板 (dark/light/sakura + blog-theme.js oklch() 桥接) 与
+      按需脏标记循环 (暂停态 0% CPU 空转，严守 perf.js 离屏静音兼容)。
+   2. 向下兼容全局符号 (COL / setupCanvas / arrow / label / makePlayer
+      / segSwitch / 第 7 章拓扑图元等)，供 viz-hw.js / params.js /
+      wugan.js / smo.js 无缝共享 2× HiDPI 与完整语义色板。
+   3. 第 1~5 章全部 18 个 Canvas 深度升级：物理纠偏、实时数值 HUD、
+      动态工况预设、可调参数滑块与交互探针。
    ============================================================ */
 'use strict';
 
-/* ---------- 通用小工具 ---------- */
+/* ---------- 通用常量与全局语义色板（桥接 window.Viz） ---------- */
 const TAU = Math.PI * 2;
-// 画布配色（随主题切换）
-const COL_DARK = {
-  a: '#e74c3c', b: '#2ecc71', c: '#3498db',
-  alpha: '#e74c3c', beta: '#3498db',
-  white: '#f5f5f5', dim: '#8b98ad', grid: '#2a3446',
-  accent: '#4dd0a6', dq: '#2ecc71', warn: '#f39c12', good: '#2ecc71',
-  boxFill: '#1a2232', faint: 'rgba(255,255,255,0.15)', fb: '#7a879a'
+const VIZ = window.Viz || null;
+
+// 保留三套基础色板供 blog-theme.js 回退兜底；实际值同步自 Viz.PALETTES
+const COL_DARK = VIZ ? Object.assign({}, VIZ.PALETTES.dark) : {
+  bg: '#0b0f17', surface: '#111827', card: '#161f30',
+  hudBg: 'rgba(13,20,34,0.86)', hudBorder: 'rgba(148,163,184,0.24)',
+  text: '#edf2f7', white: '#edf2f7', muted: '#94a3b8', dim: '#94a3b8',
+  faint: 'rgba(226,232,240,0.14)', grid: 'rgba(148,163,184,0.18)', gridSub: 'rgba(148,163,184,0.08)',
+  accent: '#4dd0a6', a: '#f87171', b: '#34d399', c: '#60a5fa',
+  alpha: '#f87171', beta: '#60a5fa', dq: '#34d399', dAxis: '#fbbf24', qAxis: '#34d399',
+  warn: '#fbbf24', good: '#34d399', danger: '#fb7185', purple: '#c084fc', cyan: '#22d3ee',
+  fb: '#94a3b8', boxFill: '#162033'
 };
-const COL_LIGHT = {
-  a: '#c0392b', b: '#1a9e4b', c: '#1a6fc4',
-  alpha: '#c0392b', beta: '#1a6fc4',
-  white: '#1c2430', dim: '#5a6675', grid: '#d4dbe4',
-  accent: '#0f9d6c', dq: '#1a9e4b', warn: '#d97a08', good: '#1a9e4b',
-  boxFill: '#eef1f5', faint: '#1c24302e', fb: '#5a6675'
-};
-/* 樱花粉：画布底色是浅粉，所以线条/文字要压深才看得清 */
-const COL_SAKURA = {
-  a: '#d9385c', b: '#2f9468', c: '#7a5ad0',
-  alpha: '#d9385c', beta: '#3a7fc4',
-  white: '#6b2f47', dim: '#b08e99', grid: '#f0d3dc',
-  accent: '#d6457e', dq: '#2f9468', warn: '#c96e1e', good: '#2f9468',
-  boxFill: '#fff2f6', faint: 'rgba(214,69,126,.16)', fb: '#a8818d'
-};
-const COL = Object.assign({}, COL_DARK);
+const COL_LIGHT = VIZ ? Object.assign({}, VIZ.PALETTES.light) : Object.assign({}, COL_DARK);
+const COL_SAKURA = VIZ ? Object.assign({}, VIZ.PALETTES.sakura) : Object.assign({}, COL_DARK);
 const COL_THEMES = { light: COL_LIGHT, sakura: COL_SAKURA, dark: COL_DARK };
+const COL = {};
+
+if (VIZ && typeof VIZ.syncCOL === 'function') {
+  VIZ.syncCOL(COL, document.documentElement.getAttribute('data-theme') || 'dark');
+} else {
+  Object.assign(COL, COL_DARK);
+}
+
 function applyCanvasTheme(theme) {
-  Object.assign(COL, COL_THEMES[theme] || COL_DARK);
+  if (window.Viz && typeof window.Viz.syncCOL === 'function') {
+    window.Viz.syncCOL(COL, theme);
+  } else {
+    Object.assign(COL, COL_THEMES[theme] || COL_DARK);
+  }
   document.dispatchEvent(new CustomEvent('canvas-theme-change'));
 }
 
+/** 全局 HiDPI 画布初始化（惠及全站 37 画布；严守 perf.js 铁律，绝不代理 ctx 方法） */
 function setupCanvas(id) {
+  if (window.Viz && typeof window.Viz.setup === 'function') {
+    return window.Viz.setup(id);
+  }
   const cv = document.getElementById(id);
   if (!cv) return null;
   const ctx = cv.getContext('2d');
-  return { cv, ctx, w: cv.width, h: cv.height, cx: cv.width / 2, cy: cv.height / 2 };
+  return { cv, ctx, w: cv.width, h: cv.height, cx: cv.width / 2, cy: cv.height / 2, dpr: 1 };
+}
+
+/* ---------- 通用兼容绘图原语（供全站与第 7 章硬件拓扑共用） ---------- */
+function vAlpha(color, a) {
+  return window.Viz ? window.Viz.alpha(color, a) : color;
+}
+function vContrast(bg) {
+  return window.Viz ? window.Viz.contrastText(bg) : '#ffffff';
+}
+function vPalette() {
+  return window.Viz ? window.Viz.palette() : COL;
+}
+function beginCanvasFrame(ctx, w, h, clearOpts) {
+  if (window.Viz && typeof window.Viz.beginFrame === 'function') {
+    return window.Viz.beginFrame(ctx, w, h, clearOpts !== false);
+  }
+  ctx.clearRect(0, 0, w, h);
+  return COL;
 }
 
 function drawCircleGrid(ctx, cx, cy, R) {
-  ctx.strokeStyle = COL.grid;
+  const P = vPalette();
+  ctx.save();
+  ctx.strokeStyle = P.grid;
   ctx.lineWidth = 1;
   ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.stroke();
   ctx.beginPath();
   ctx.moveTo(cx - R - 12, cy); ctx.lineTo(cx + R + 12, cy);
   ctx.moveTo(cx, cy - R - 12); ctx.lineTo(cx, cy + R + 12);
   ctx.stroke();
+  ctx.restore();
 }
 
 function arrow(ctx, x0, y0, x1, y1, color, width = 2.5, head = 8) {
-  const ang = Math.atan2(y1 - y0, x1 - x0);
+  const dx = x1 - x0, dy = y1 - y0;
+  if (Math.hypot(dx, dy) < 0.5) return;
+  const ang = Math.atan2(dy, dx);
+  ctx.save();
   ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = width;
-  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1 - head * 0.55 * Math.cos(ang), y1 - head * 0.55 * Math.sin(ang)); ctx.stroke();
   ctx.beginPath();
   ctx.moveTo(x1, y1);
-  ctx.lineTo(x1 - head * Math.cos(ang - 0.45), y1 - head * Math.sin(ang - 0.45));
-  ctx.lineTo(x1 - head * Math.cos(ang + 0.45), y1 - head * Math.sin(ang + 0.45));
+  ctx.lineTo(x1 - head * Math.cos(ang - 0.44), y1 - head * Math.sin(ang - 0.44));
+  ctx.lineTo(x1 - head * Math.cos(ang + 0.44), y1 - head * Math.sin(ang + 0.44));
   ctx.closePath(); ctx.fill();
+  ctx.restore();
 }
 
-function label(ctx, txt, x, y, color = '#aab', size = 13, align = 'center') {
-  ctx.fillStyle = color;
-  ctx.font = `${size}px "Segoe UI", sans-serif`;
+function label(ctx, txt, x, y, color, size = 13, align = 'center') {
+  const P = vPalette();
+  ctx.save();
+  ctx.fillStyle = color || P.muted;
+  ctx.font = `${size}px "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif`;
   ctx.textAlign = align; ctx.textBaseline = 'middle';
-  ctx.fillText(txt, x, y);
+  ctx.fillText(String(txt), x, y);
+  ctx.restore();
 }
 
-/* ---------- 第 7 章硬件拓扑图元 ---------- */
-// 折线路径总长
+/* ---------- 动态交互控件 DOM 辅助器 ---------- */
+function uiEl(tag, attrs, children) {
+  const node = document.createElement(tag);
+  if (attrs) {
+    Object.keys(attrs).forEach(k => {
+      if (k === 'class') node.className = attrs[k];
+      else if (k === 'text') node.textContent = attrs[k];
+      else if (k === 'html') node.innerHTML = attrs[k];
+      else if (k.startsWith('on') && typeof attrs[k] === 'function') node.addEventListener(k.slice(2), attrs[k]);
+      else node.setAttribute(k, attrs[k]);
+    });
+  }
+  if (Array.isArray(children)) {
+    children.forEach(ch => { if (ch) node.appendChild(typeof ch === 'string' ? document.createTextNode(ch) : ch); });
+  }
+  return node;
+}
+
+function addPresetBar(controls, title, items, onPick, defaultKey) {
+  if (!controls) return null;
+  const row = uiEl('div', { class: 'viz-presets' });
+  if (title) row.appendChild(uiEl('span', { class: 'viz-presets-label', text: title }));
+  const btns = [];
+  items.forEach(item => {
+    const b = uiEl('button', {
+      type: 'button',
+      class: 'viz-preset-btn' + (item.key === defaultKey ? ' active' : ''),
+      text: item.label,
+      'data-preset': item.key
+    });
+    b.addEventListener('click', () => {
+      btns.forEach(x => x.classList.toggle('active', x === b));
+      onPick(item.key, b);
+    });
+    btns.push(b);
+    row.appendChild(b);
+  });
+  const readout = controls.querySelector('.readout');
+  if (readout) controls.insertBefore(row, readout);
+  else controls.appendChild(row);
+  return {
+    el: row,
+    setActive(key) { btns.forEach(x => x.classList.toggle('active', x.dataset.preset === key)); },
+    clearActive() { btns.forEach(x => x.classList.remove('active')); }
+  };
+}
+
+function addSpeedGroup(controls, loop, speeds = [0.5, 1, 2]) {
+  if (!controls || !loop) return null;
+  const grp = uiEl('div', { class: 'viz-speed-group', role: 'group', 'aria-label': '播放倍速' });
+  const btns = speeds.map(sp => {
+    const b = uiEl('button', {
+      type: 'button',
+      class: 'viz-speed-btn' + (Math.abs(sp - loop.speedMul) < 1e-6 ? ' active' : ''),
+      text: sp + '×'
+    });
+    b.addEventListener('click', () => loop.setSpeed(sp));
+    grp.appendChild(b);
+    return { sp, b };
+  });
+  loop.onUpdate(() => {
+    btns.forEach(({ sp, b }) => b.classList.toggle('active', Math.abs(sp - loop.speedMul) < 1e-6));
+  });
+  const readout = controls.querySelector('.readout');
+  if (readout) controls.insertBefore(grp, readout);
+  else controls.appendChild(grp);
+  return grp;
+}
+
+function addSliderGrid(controls, defs) {
+  if (!controls) return {};
+  const grid = uiEl('div', { class: 'viz-sliders' });
+  const map = {};
+  defs.forEach(d => {
+    const valSpan = uiEl('span', { class: 'viz-val', text: d.format ? d.format(d.value) : String(d.value) });
+    const input = uiEl('input', {
+      type: 'range',
+      min: String(d.min),
+      max: String(d.max),
+      step: String(d.step != null ? d.step : 1),
+      value: String(d.value)
+    });
+    if (d.id) input.id = d.id;
+    const sync = () => {
+      valSpan.textContent = d.format ? d.format(+input.value) : String(input.value);
+    };
+    input.addEventListener('input', () => {
+      sync();
+      if (d.onInput) d.onInput(+input.value, input);
+    });
+    const wrap = uiEl('label', null, [
+      uiEl('span', { class: 'viz-slider-name', text: d.label }),
+      input,
+      valSpan
+    ]);
+    grid.appendChild(wrap);
+    map[d.key] = {
+      input,
+      valSpan,
+      set(v) { input.value = String(v); sync(); }
+    };
+  });
+  const readout = controls.querySelector('.readout');
+  if (readout) controls.insertBefore(grid, readout);
+  else controls.appendChild(grid);
+  return map;
+}
+
+function addToggleButton(controls, labelOn, labelOff, initial, onToggle) {
+  let state = !!initial;
+  const btn = uiEl('button', {
+    type: 'button',
+    class: 'btn' + (state ? ' active' : ''),
+    text: state ? labelOn : labelOff
+  });
+  function set(v, silent) {
+    state = !!v;
+    btn.classList.toggle('active', state);
+    btn.textContent = state ? labelOn : labelOff;
+    if (!silent && onToggle) onToggle(state);
+  }
+  btn.addEventListener('click', () => set(!state, false));
+  const readout = controls.querySelector('.readout');
+  if (readout) controls.insertBefore(btn, readout);
+  else controls.appendChild(btn);
+  return { btn, get: () => state, set };
+}
+
+function addResetButton(controls, onClick, text = '↺ 重置') {
+  const btn = uiEl('button', { type: 'button', class: 'btn btn-ghost', text });
+  btn.addEventListener('click', onClick);
+  const readout = controls.querySelector('.readout');
+  if (readout) controls.insertBefore(btn, readout);
+  else controls.appendChild(btn);
+  return btn;
+}
+
+/* ---------- 第 7 章硬件拓扑图元（兼容 viz-hw.js，语义色升级） ---------- */
 function pathLen(pts) {
   let L = 0;
   for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
   return L;
 }
-// 取折线上距离 s 处的点与方向
 function pathPoint(pts, s) {
   let rem = s;
   for (let i = 1; i < pts.length; i++) {
@@ -92,7 +273,6 @@ function pathPoint(pts, s) {
   const p = pts[pts.length - 1];
   return { x: p[0], y: p[1], ang: 0 };
 }
-// 电流回路：画线 + 流动粒子（t 单位秒）
 function currentPath(ctx, pts, t, color, opts = {}) {
   const { dim = false, n = 7, speed = 110, width = 2.5 } = opts;
   ctx.save();
@@ -102,7 +282,6 @@ function currentPath(ctx, pts, t, color, opts = {}) {
   ctx.moveTo(pts[0][0], pts[0][1]);
   for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
   ctx.stroke();
-  // 首尾箭头标明方向
   if (!dim) {
     const a0 = pathPoint(pts, 4), total = pathLen(pts), a1 = pathPoint(pts, total - 6);
     const ah = (p, d) => {
@@ -115,7 +294,6 @@ function currentPath(ctx, pts, t, color, opts = {}) {
     };
     ah(a0, a0.ang); ah(a1, a1.ang);
   }
-  // 流动粒子
   const total = pathLen(pts);
   ctx.fillStyle = color;
   for (let i = 0; i < n; i++) {
@@ -131,38 +309,30 @@ function currentPath(ctx, pts, t, color, opts = {}) {
   }
   ctx.restore();
 }
-// 竖直 N 沟道 MOSFET 标准符号（D 上 S 下，栅极在左；g=体二极管导通高亮，on=沟道导通，stateTxt 是否显示 ON/OFF）
 function mosfetV(ctx, x, yT, yB, g, on, name, stateTxt = true) {
   const yc = (yT + yB) / 2;
-  const ch = 18; // 沟道区半高
+  const ch = 18;
   ctx.save();
-  // D/S 引线
   ctx.strokeStyle = on ? COL.good : COL.dim; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.moveTo(x, yT); ctx.lineTo(x, yc - ch); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(x, yc + ch); ctx.lineTo(x, yB); ctx.stroke();
-  // 沟道：三段断续线（增强型 NMOS）
   ctx.lineWidth = 3;
   [[-18, -9], [-4, 4], [9, 18]].forEach(([a, b]) => {
     ctx.beginPath(); ctx.moveTo(x, yc + a); ctx.lineTo(x, yc + b); ctx.stroke();
   });
-  // 源极侧箭头（指向沟道）
   ctx.fillStyle = on ? COL.good : COL.dim;
   ctx.beginPath();
   ctx.moveTo(x - 9, yc + 9); ctx.lineTo(x - 9, yc + 17); ctx.lineTo(x - 2, yc + 13);
   ctx.closePath(); ctx.fill();
-  // 栅极板 + 引出线
   ctx.strokeStyle = COL.dim; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.moveTo(x - 12, yc - 13); ctx.lineTo(x - 12, yc + 13); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(x - 12, yc); ctx.lineTo(x - 36, yc); ctx.stroke();
   label(ctx, 'G', x - 26, yc - 16, COL.dim, 11);
   label(ctx, 'D', x + 11, yT + 6, COL.dim, 10);
   label(ctx, 'S', x + 11, yB - 6, COL.dim, 10);
-  // 栅极驱动电平指示（绿块 = 有驱动）
   if (on) { ctx.fillStyle = COL.good; ctx.fillRect(x - 38, yc - 4, 8, 8); }
-  // ON / OFF
   if (stateTxt) label(ctx, on ? 'ON' : 'OFF', x + 44, yc - 16, on ? COL.good : COL.dim, 11);
   if (name) label(ctx, name, x + 44, stateTxt ? yc + 16 : yc, COL.white, 12);
-  // 体二极管（外侧加大：阳极接 S、阴极接 D，向上导通）
   const dx = x + 22;
   ctx.strokeStyle = g ? COL.warn : COL.dim; ctx.lineWidth = 1.8;
   ctx.beginPath(); ctx.moveTo(x, yc - 14); ctx.lineTo(dx, yc - 14); ctx.lineTo(dx, yc - 7); ctx.stroke();
@@ -174,7 +344,6 @@ function mosfetV(ctx, x, yT, yB, g, on, name, stateTxt = true) {
   ctx.beginPath(); ctx.moveTo(dx - 7, yc - 7); ctx.lineTo(dx + 7, yc - 7); ctx.stroke();
   ctx.restore();
 }
-// 折线上等距方向箭头（标明电流流向，n 个）
 function flowArrows(ctx, pts, color, n = 3) {
   const total = pathLen(pts);
   ctx.save();
@@ -189,7 +358,6 @@ function flowArrows(ctx, pts, color, n = 3) {
   }
   ctx.restore();
 }
-// 折线描边（hops: [[x,y]] 为「跨越不相连」的跳线点，在水平段上画半圆弧）
 function strokePath(ctx, pts, hops = [], r = 5) {
   ctx.beginPath();
   ctx.moveTo(pts[0][0], pts[0][1]);
@@ -209,13 +377,11 @@ function strokePath(ctx, pts, hops = [], r = 5) {
     ctx.lineTo(x1, y1);
   }
 }
-// 带跳线的水平导线（基础线用）
 function hLine(ctx, x0, x1, y, hops, w, c) {
   ctx.strokeStyle = c || COL.dim; ctx.lineWidth = w || 2;
   strokePath(ctx, [[x0, y], [x1, y]], hops);
   ctx.stroke();
 }
-// 电流回路：细线 + 等距箭头 + 少量缓慢流动点（简洁版，替代密集粒子）
 function flowPath(ctx, pts, t, color, opts = {}) {
   const { nDots = 4, speed = 40, nArrows = 3, hops = [] } = opts;
   ctx.save();
@@ -224,7 +390,6 @@ function flowPath(ctx, pts, t, color, opts = {}) {
   ctx.stroke();
   ctx.globalAlpha = 1;
   flowArrows(ctx, pts, color, nArrows);
-  // 稀疏慢速小点
   const total = pathLen(pts);
   ctx.fillStyle = color;
   for (let i = 0; i < nDots; i++) {
@@ -234,18 +399,17 @@ function flowPath(ctx, pts, t, color, opts = {}) {
   }
   ctx.restore();
 }
-// 回路步骤圆标（①②③…，与底部说明文字编号对应）
 function badges(ctx, arr, color) {
   ctx.save();
+  const fg = vContrast(color);
   for (const [x, y, s] of arr) {
     ctx.fillStyle = color;
     ctx.beginPath(); ctx.arc(x, y, 9, 0, TAU); ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.4)'; ctx.lineWidth = 1; ctx.stroke();
-    label(ctx, s, x, y, '#fff', 10.5);
+    ctx.strokeStyle = vAlpha(COL.bg, 0.55); ctx.lineWidth = 1; ctx.stroke();
+    label(ctx, s, x, y, fg, 10.5);
   }
   ctx.restore();
 }
-// 竖直栅极驱动电阻（水平走线上的小矩形框，用于 HO/LO 引线）
 function gateRes(ctx, x0, y, w, name) {
   ctx.save();
   ctx.fillStyle = COL.boxFill; ctx.strokeStyle = COL.dim; ctx.lineWidth = 1.4;
@@ -253,16 +417,14 @@ function gateRes(ctx, x0, y, w, name) {
   if (name) label(ctx, name, x0 + w / 2, y - 13, COL.dim, 10);
   ctx.restore();
 }
-// 竖直电阻（矩形框，用于下桥臂/母线采样电阻）
 function resistorV(ctx, x, y0, h, name, hot) {
   ctx.save();
-  ctx.fillStyle = hot ? 'rgba(243,156,18,0.22)' : COL.boxFill;
+  ctx.fillStyle = hot ? vAlpha(COL.warn, 0.22) : COL.boxFill;
   ctx.strokeStyle = hot ? COL.warn : COL.dim; ctx.lineWidth = 1.5;
   ctx.fillRect(x - 6, y0, 12, h); ctx.strokeRect(x - 6, y0, 12, h);
   if (name) label(ctx, name, x + 14, y0 + h / 2, hot ? COL.warn : COL.dim, 11, 'left');
   ctx.restore();
 }
-// 竖直二极管（阳极在上，阴极在下）
 function diodeV(ctx, x, yT, yB, name, active) {
   const yc = (yT + yB) / 2;
   ctx.save();
@@ -277,16 +439,14 @@ function diodeV(ctx, x, yT, yB, name, active) {
   if (name) label(ctx, name, x - 18, yc, COL.dim, 11);
   ctx.restore();
 }
-// 水平矩形电阻（电流从左往右）
 function resistorH(ctx, x0, y, w, name, hot) {
   ctx.save();
-  ctx.fillStyle = hot ? 'rgba(243,156,18,0.22)' : COL.boxFill;
+  ctx.fillStyle = hot ? vAlpha(COL.warn, 0.22) : COL.boxFill;
   ctx.strokeStyle = hot ? COL.warn : COL.dim; ctx.lineWidth = 1.5;
   ctx.fillRect(x0, y - 6, w, 12); ctx.strokeRect(x0, y - 6, w, 12);
   if (name) label(ctx, name, x0 + w / 2, y + 16, hot ? COL.warn : COL.dim, 11);
   ctx.restore();
 }
-// 竖直电容
 function capV(ctx, x, yT, yB, name, labelPos = 'bottom') {
   const yc = (yT + yB) / 2;
   ctx.save();
@@ -302,482 +462,1035 @@ function capV(ctx, x, yT, yB, name, labelPos = 'bottom') {
   ctx.restore();
 }
 
-/* ---------- 播放/暂停 控制封装 ---------- */
+/* ---------- 播放/暂停 控制封装（保留供其他文件兼容） ---------- */
 function makePlayer(btnId) {
   const btn = document.getElementById(btnId);
-  const state = { playing: false };      // ← 默认暂停（进站不动，点了才跑）
+  const state = { playing: false };
   if (btn) {
     btn.textContent = '▶ 播放';
     btn.addEventListener('click', () => {
       state.playing = !state.playing;
       btn.textContent = state.playing ? '⏸ 暂停' : '▶ 播放';
+      btn.classList.toggle('active', state.playing);
     });
   }
   return state;
 }
 
 /* ============================================================
-   图 1-1：旋转磁场（三相波形 + 空间矢量合成）
+   图 1-1：旋转磁场（高精三相示波器 + PMSM 定转子气隙磁场 + 分矢量叠加）
    ============================================================ */
 (function rotatingField() {
   const wave = setupCanvas('cv-wave');
   const vec = setupCanvas('cv-vector');
   if (!wave || !vec) return;
 
-  const player = makePlayer('btn-rf-play');
+  const block = document.getElementById('viz-rotating-field');
+  const controls = block ? block.querySelector('.viz-controls') : null;
   const timeSlider = document.getElementById('rf-time');
   const speedSlider = document.getElementById('rf-speed');
   const readout = document.getElementById('rf-angle-readout');
-  let tDeg = 0; // 电角度 0..360
 
-  function threePhase(deg) {
+  let tDeg = 0;
+  let scenario = 'normal'; // normal | openC | reverse
+  let showComp = true;
+
+  function threePhase(deg, sc) {
     const r = deg * Math.PI / 180;
-    return {
-      a: Math.cos(r),
-      b: Math.cos(r - TAU / 3),
-      c: Math.cos(r + TAU / 3)
-    };
+    if (sc === 'openC') {
+      return { a: Math.cos(r), b: Math.cos(r - TAU / 3), c: 0 };
+    }
+    if (sc === 'reverse') {
+      return { a: Math.cos(r), b: Math.cos(r + TAU / 3), c: Math.cos(r - TAU / 3) };
+    }
+    return { a: Math.cos(r), b: Math.cos(r - TAU / 3), c: Math.cos(r + TAU / 3) };
   }
 
-  function draw() {
-    // --- 左：三相波形 ---
-    const { ctx, w, h } = wave;
-    ctx.clearRect(0, 0, w, h);
-    const midY = h / 2, amp = h * 0.32;
-    // 网格
-    ctx.strokeStyle = COL.grid; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(0, midY); ctx.lineTo(w, midY); ctx.stroke();
-    // 画三条曲线
-    const phases = [
-      { k: 'a', color: COL.a, off: 0 },
-      { k: 'b', color: COL.b, off: -120 },
-      { k: 'c', color: COL.c, off: 120 }
-    ];
-    for (const p of phases) {
-      ctx.strokeStyle = p.color; ctx.lineWidth = 2;
-      ctx.beginPath();
-      for (let x = 0; x <= w; x++) {
-        const deg = x / w * 360;
-        const y = midY - Math.cos((deg + p.off) * Math.PI / 180) * amp;
-        x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-    }
-    // 当前时刻竖线
-    const curX = (tDeg % 360) / 360 * w;
-    ctx.strokeStyle = '#ffffff55'; ctx.setLineDash([4, 4]);
-    ctx.beginPath(); ctx.moveTo(curX, 10); ctx.lineTo(curX, h - 10); ctx.stroke();
-    ctx.setLineDash([]);
-    // 当前点
-    const cur = threePhase(tDeg % 360);
-    label(ctx, 'ia', w - 16, midY - cur.a * amp, COL.a);
-    for (const p of phases) {
-      const val = Math.cos((tDeg % 360 + p.off) * Math.PI / 180);
-      ctx.fillStyle = p.color;
-      ctx.beginPath(); ctx.arc(curX, midY - val * amp, 4, 0, TAU); ctx.fill();
-    }
-    label(ctx, 'ia', 14, 16, COL.a);
-    label(ctx, 'ib', 14, 34, COL.b);
-    label(ctx, 'ic', 14, 52, COL.c);
-
-    // --- 右：空间矢量 ---
-    const v2 = vec.ctx, cx = vec.cx, cy = vec.cy, R = 110;
-    v2.clearRect(0, 0, vec.w, vec.h);
-    drawCircleGrid(v2, cx, cy, R);
-    // 画 a/b/c 轴
-    const axes = [
-      { ang: 0, color: COL.a, name: 'a' },
-      { ang: -TAU / 3, color: COL.b, name: 'b' },
-      { ang: TAU / 3, color: COL.c, name: 'c' }
-    ];
-    for (const ax of axes) {
-      const x = cx + Math.cos(ax.ang) * (R + 4), y = cy + Math.sin(ax.ang) * (R + 4);
-      v2.strokeStyle = ax.color + '55'; v2.lineWidth = 1;
-      v2.beginPath(); v2.moveTo(cx, cy); v2.lineTo(x, y); v2.stroke();
-      label(v2, ax.name, cx + Math.cos(ax.ang) * (R + 16), cy + Math.sin(ax.ang) * (R + 16), ax.color);
-    }
-    // 三相分量矢量（沿各自轴）
-    for (let i = 0; i < 3; i++) {
-      const ax = axes[i];
-      const val = [cur.a, cur.b, cur.c][i];
-      const x = cx + Math.cos(ax.ang) * val * R;
-      const y = cy + Math.sin(ax.ang) * val * R;
-      arrow(v2, cx, cy, x, y, ax.color, 2, 6);
-    }
-    // 合成矢量 = clarke
-    const alpha = cur.a;
+  function spaceVec(cur) {
+    // 完整等幅值 Clarke：2/3 * (ia + ib*e^{j120} + ic*e^{-j120})
+    const alpha = (2 / 3) * (cur.a - 0.5 * cur.b - 0.5 * cur.c);
     const beta = (cur.b - cur.c) / Math.sqrt(3);
-    const sx = cx + alpha * R, sy = cy - beta * R; // 屏幕 y 向下
-    arrow(v2, cx, cy, sx, sy, COL.white, 3, 10);
-    label(v2, '合成矢量', (cx + sx) / 2 + 34, (cy + sy) / 2 - 10, COL.white, 12);
-    // 轨迹圆
-    v2.strokeStyle = '#ffffff22'; v2.setLineDash([2, 4]);
-    v2.beginPath(); v2.arc(cx, cy, R, 0, TAU); v2.stroke(); v2.setLineDash([]);
-
-    const angDeg = (Math.atan2(beta, alpha) * 180 / Math.PI + 360) % 360;
-    readout.textContent = `ωt=${(tDeg % 360).toFixed(0)}°  |合成矢量|=${Math.hypot(alpha, beta).toFixed(2)}  ∠${angDeg.toFixed(0)}°`;
+    return { alpha, beta };
   }
 
-  function tick() {
-    if (player.playing) {
-      tDeg += speedSlider.value / 20;
-      timeSlider.value = (tDeg % 360).toFixed(0);
-      draw();
+  function render() {
+    const curDeg = ((tDeg % 360) + 360) % 360;
+    const cur = threePhase(curDeg, scenario);
+    const sv = spaceVec(cur);
+    const mag = Math.hypot(sv.alpha, sv.beta);
+    const fieldRad = Math.atan2(sv.beta, sv.alpha);
+    const angDeg = ((fieldRad * 180 / Math.PI) + 360) % 360;
+
+    /* ---------- 左：高精三相示波器 ---------- */
+    {
+      const { ctx, w, h } = wave;
+      const P = beginCanvasFrame(ctx, w, h, true);
+      const rect = { x: 42, y: 34, w: w - 58, h: h - 102 };
+      const scName = scenario === 'normal' ? '理想对称（圆形旋转磁场）'
+        : scenario === 'openC' ? '缺 C 相故障（椭圆脉振）'
+        : '相序反接（反向旋转）';
+
+      Viz.draw.scope(ctx, rect, {
+        palette: P,
+        title: '三相定子电流  iₐ, i_b, i_c',
+        xMin: 0, xMax: 360, xUnit: '°',
+        yMin: -1.25, yMax: 1.25,
+        grid: { xSteps: 6, ySteps: 4, subDiv: 2, yDigits: 1 },
+        cursor: curDeg / 360,
+        channels: [
+          { label: 'iₐ', color: P.a, width: 2.2, fn: (tn) => threePhase(tn * 360, scenario).a },
+          { label: 'i_b', color: P.b, width: 2.2, fn: (tn) => threePhase(tn * 360, scenario).b },
+          { label: 'i_c', color: P.c, width: 2.2, dash: scenario === 'openC' ? [4, 3] : null, fn: (tn) => threePhase(tn * 360, scenario).c }
+        ]
+      });
+
+      // 底部实时数值 HUD
+      Viz.draw.hud(ctx, 14, h - 10, w - 28, [
+        { label: 'iₐ', value: Viz.fmt(cur.a, 2, true), color: P.a },
+        { label: 'i_b', value: Viz.fmt(cur.b, 2, true), color: P.b },
+        { label: 'i_c', value: Viz.fmt(cur.c, 2, true), color: P.c },
+        { label: '工况', value: scName, color: scenario === 'openC' ? P.warn : P.accent }
+      ], { palette: P, baseline: 'bottom', cols: 2, rowHeight: 17, padY: 6, padX: 10, fontSize: 10.5 });
     }
-    requestAnimationFrame(tick);
+
+    /* ---------- 右：PMSM 定转子剖面 + 空间矢量叠加 ---------- */
+    {
+      const { ctx, w, h } = vec;
+      const P = beginCanvasFrame(ctx, w, h, true);
+      const cx = w * 0.5, cy = h * 0.53;
+      const Rmotor = 112;
+      const Rvec = 70;
+
+      // 定子六槽呼吸绕组 + 永磁转子 + 气隙磁力线
+      Viz.draw.motorRotor(ctx, cx, cy, Rmotor, {
+        palette: P,
+        theta: fieldRad,
+        ia: cur.a,
+        ib: cur.b,
+        ic: cur.c,
+        showCoils: true,
+        showCoilLabels: true,
+        showFieldLines: true
+      });
+
+      // 合成矢量轨迹（理想为圆，缺相为椭圆）
+      ctx.save();
+      ctx.strokeStyle = vAlpha(scenario === 'openC' ? P.warn : P.accent, 0.55);
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      for (let d = 0; d <= 360; d += 4) {
+        const s0 = spaceVec(threePhase(d, scenario));
+        const px = cx + s0.alpha * Rvec, py = cy - s0.beta * Rvec;
+        d === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // 三相轴向分矢量 + 首尾叠加折线（2/3 标度）
+      if (showComp) {
+        const axDefs = [
+          { ang: 0, val: cur.a, col: P.a },
+          { ang: TAU / 3, val: cur.b, col: P.b },
+          { ang: -TAU / 3, val: cur.c, col: P.c }
+        ];
+        // 原点起画较淡分矢量 + 首尾叠加虚线
+        let px = cx, py = cy;
+        for (let i = 0; i < 3; i++) {
+          const ax = axDefs[i];
+          const dx = (2 / 3) * ax.val * Rvec * Math.cos(ax.ang);
+          const dy = -(2 / 3) * ax.val * Rvec * Math.sin(ax.ang);
+          if (Math.abs(ax.val) > 0.03) {
+            Viz.draw.vector(ctx, cx, cy, cx + dx, cy + dy, {
+              palette: P, color: ax.col, width: 1.6, head: 6, alpha: 0.55, glow: false
+            });
+            Viz.draw.vector(ctx, px, py, px + dx, py + dy, {
+              palette: P, color: ax.col, width: 1.8, head: 5.5, dash: [3, 2], glow: false
+            });
+          }
+          px += dx;
+          py += dy;
+        }
+      }
+
+      // 合成磁动势 / 电流空间矢量
+      const sx = cx + sv.alpha * Rvec;
+      const sy = cy - sv.beta * Rvec;
+      Viz.draw.vector(ctx, cx, cy, sx, sy, {
+        palette: P,
+        color: P.text,
+        width: 3.2,
+        head: 10,
+        originDot: true,
+        label: 'i_s',
+        labelBg: true,
+        labelSize: 11.5,
+        labelOffset: 13
+      });
+
+      // 顶部紧凑徽章
+      Viz.draw.badge(ctx, 10, 16, `|i_s| = ${mag.toFixed(2)}`, P.hudBg, {
+        palette: P, align: 'left', textColor: scenario === 'openC' ? P.warn : P.accent,
+        border: P.hudBorder, mono: true, fontSize: 10.5, radius: 6
+      });
+      Viz.draw.badge(ctx, w - 10, 16, `∠${angDeg.toFixed(0)}°`, P.hudBg, {
+        palette: P, align: 'right', textColor: P.text,
+        border: P.hudBorder, mono: true, fontSize: 10.5, radius: 6
+      });
+    }
+
+    if (readout) {
+      readout.textContent = `ωt=${curDeg.toFixed(0)}°  |i_s|=${mag.toFixed(2)}  ∠${angDeg.toFixed(0)}°  (iₐ=${Viz.fmt(cur.a, 2, true)}, i_b=${Viz.fmt(cur.b, 2, true)}, i_c=${Viz.fmt(cur.c, 2, true)})`;
+    }
   }
-  timeSlider.addEventListener('input', () => { tDeg = +timeSlider.value; draw(); });
-  // 默认暂停后 tick 不再每帧 draw()，主题切换必须自己重绘（否则暂停时换主题画布不刷新）
-  document.addEventListener('canvas-theme-change', draw);
-  document.addEventListener('canvas-redraw', draw);   // 画布重回视口时 perf.js 广播，补画一帧
-  draw(); tick();
+
+  const loop = Viz.createLoop(['cv-wave', 'cv-vector'], {
+    playing: false,
+    playBtn: 'btn-rf-play',
+    onFrame(dt) {
+      if (dt > 0) {
+        const spd = speedSlider ? +speedSlider.value : 60;
+        tDeg = (tDeg + spd * 1.6 * dt) % 360;
+        if (timeSlider) timeSlider.value = Math.round(tDeg);
+      }
+      render();
+    },
+    onReset() {
+      tDeg = 0;
+      scenario = 'normal';
+      showComp = true;
+      if (timeSlider) timeSlider.value = '0';
+      if (speedSlider) speedSlider.value = '60';
+      if (presetCtrl) presetCtrl.setActive('normal');
+      if (compToggle) compToggle.set(true, true);
+      loop.setSpeed(1);
+    }
+  });
+
+  if (timeSlider) timeSlider.addEventListener('input', () => { tDeg = +timeSlider.value; loop.markDirty(); });
+  if (speedSlider) speedSlider.addEventListener('input', () => loop.markDirty());
+
+  const compToggle = controls ? addToggleButton(controls, '✓ 显示分矢量', '显示分矢量', true, v => { showComp = v; loop.markDirty(); }) : null;
+  if (controls) addSpeedGroup(controls, loop, [0.5, 1, 2]);
+  if (controls) addResetButton(controls, () => loop.reset());
+  const presetCtrl = controls ? addPresetBar(controls, '工况预设', [
+    { key: 'normal', label: '理想对称' },
+    { key: 'openC', label: '缺 C 相（脉振椭圆）' },
+    { key: 'reverse', label: '相序反接' }
+  ], (key) => {
+    scenario = key;
+    loop.markDirty();
+  }, 'normal') : null;
 })();
 
 /* ============================================================
-   图 1-2：转矩角与转矩脉动（六步换相 vs FOC）
+   图 1-2：转矩角与转矩脉动（六步换相 vs FOC / SPM vs IPM MTPA）
    ============================================================ */
 (function torqueRipple() {
   const cv = setupCanvas('cv-torque');
   if (!cv) return;
   const { ctx, w, h } = cv;
-  const player = makePlayer('btn-tq-play');
+  const block = document.getElementById('viz-torque-ripple');
+  const controls = block ? block.querySelector('.viz-controls') : null;
   const readout = document.getElementById('tq-readout');
   const modeChk = document.getElementById('tq-mode');
-  let tDeg = 0; // 电角度，慢速
-
-  // 单步按钮
   const stepBtn = document.getElementById('btn-tq-step');
-  if (stepBtn) stepBtn.addEventListener('click', () => {
-    if (player.playing) { player.playing = false; document.getElementById('btn-tq-play').textContent = '▶ 播放'; }
-    tDeg = (tDeg + 6) % 360;
-    draw();
+
+  let tDeg = 18;
+  let motorType = 'spm';   // spm | ipm
+  let manualMode = false;
+  let manualDelta = 90;    // 0..180 deg
+
+  // IPM 磁阻转矩系数：Te(δ) = sin(δ) - kRel * sin(2δ)
+  // 当 Ld < Lq，δ ∈ (90°,180°) 时 sin(2δ) < 0，磁阻转矩叠加增矩；最优角 ≈ 115.8°
+  const K_REL = 0.35;
+  const MTPA_IPM_DEG = 115.8;
+
+  function calcTorque(deltaDeg, type) {
+    const r = deltaDeg * Math.PI / 180;
+    const tPm = Math.sin(r);
+    const tRel = type === 'ipm' ? -K_REL * Math.sin(2 * r) : 0;
+    return { pm: tPm, rel: tRel, total: tPm + tRel };
+  }
+
+  function sixStepDelta(rotorDeg) {
+    const rd = ((rotorDeg % 360) + 360) % 360;
+    const sector = Math.floor(rd / 60);
+    const statorDeg = sector * 60 + 90;
+    let delta = ((statorDeg - rd) % 360 + 360) % 360;
+    if (delta > 180) delta = 360 - delta;
+    return delta;
+  }
+
+  function render() {
+    const P = beginCanvasFrame(ctx, w, h, true);
+    const compare = modeChk ? modeChk.checked : true;
+    const rotorDeg = ((tDeg % 360) + 360) % 360;
+    const rotorRad = rotorDeg * Math.PI / 180;
+    const optDeg = motorType === 'ipm' ? MTPA_IPM_DEG : 90;
+
+    const delta6 = sixStepDelta(rotorDeg);
+    const curDelta = manualMode ? manualDelta : (compare ? delta6 : optDeg);
+    const tqCur = calcTorque(curDelta, motorType);
+    const tqOpt = calcTorque(optDeg, motorType);
+
+    /* ---------- 左：定转子剖面 + 有向 δ 扇形弧 + 切向转矩箭头 ---------- */
+    const cx = 148, cy = 148, Rmotor = 104, Rvec = 94;
+    const statorRad = rotorRad + curDelta * Math.PI / 180;
+    // 合成三相电流以驱动定子槽呼吸发光
+    const ia = Math.cos(statorRad);
+    const ib = Math.cos(statorRad - TAU / 3);
+    const ic = Math.cos(statorRad + TAU / 3);
+
+    Viz.draw.motorRotor(ctx, cx, cy, Rmotor, {
+      palette: P,
+      theta: rotorRad,
+      ia, ib, ic,
+      showCoils: true,
+      showCoilLabels: false,
+      showFieldLines: true,
+      showTorque: true,
+      torque: Viz.clamp(tqCur.total / 1.2, -1, 1)
+    });
+
+    // d 轴 & q 轴
+    Viz.draw.vector(ctx, cx, cy, cx + Math.cos(-rotorRad) * Rvec, cy + Math.sin(-rotorRad) * Rvec, {
+      palette: P, color: P.dAxis, width: 2.6, head: 9, label: 'd', labelBg: true, labelOffset: 13
+    });
+    const qRad = rotorRad + Math.PI / 2;
+    Viz.draw.vector(ctx, cx, cy, cx + Math.cos(-qRad) * (Rvec * 0.78), cy + Math.sin(-qRad) * (Rvec * 0.78), {
+      palette: P, color: P.qAxis, width: 1.6, head: 7, dash: [4, 3], glow: false, label: 'q', labelOffset: 11
+    });
+
+    // IPM 模式标出 MTPA 最优角虚线
+    if (motorType === 'ipm') {
+      const mtpaRad = rotorRad + MTPA_IPM_DEG * Math.PI / 180;
+      ctx.save();
+      ctx.strokeStyle = vAlpha(P.purple, 0.75);
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(-mtpaRad) * (Rvec * 0.92), cy + Math.sin(-mtpaRad) * (Rvec * 0.92));
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+      Viz.text(ctx, 'MTPA', cx + Math.cos(-mtpaRad) * (Rvec + 8), cy + Math.sin(-mtpaRad) * (Rvec + 8), {
+        palette: P, color: P.purple, size: 10, bold: true, align: 'center'
+      });
+    }
+
+    // 定子电流矢量 is
+    const sCol = manualMode ? P.cyan : (compare ? P.warn : P.good);
+    Viz.draw.vector(ctx, cx, cy, cx + Math.cos(-statorRad) * Rvec, cy + Math.sin(-statorRad) * Rvec, {
+      palette: P, color: sCol, width: 3.2, head: 10, originDot: true, label: 'i_s', labelBg: true, labelOffset: 14
+    });
+
+    // 有向 δ 扇形弧（使用 Viz.draw.arcAngle + wrapPI，彻底修复跨 0° 反转 Bug！）
+    Viz.draw.arcAngle(ctx, cx, cy, 46, rotorRad, statorRad, {
+      palette: P,
+      math: true,
+      color: sCol,
+      width: 2.2,
+      fillAlpha: 0.22,
+      label: `δ=${curDelta.toFixed(0)}°`,
+      labelRadius: 62,
+      mono: true,
+      labelSize: 11
+    });
+
+    Viz.draw.badge(ctx, cx, 16, motorType === 'ipm' ? 'IPM 内嵌式 (含磁阻转矩)' : 'SPM 表贴式 (Ld=Lq)', P.hudBg, {
+      palette: P, textColor: motorType === 'ipm' ? P.purple : P.accent, border: P.hudBorder, fontSize: 10.5, radius: 6
+    });
+    Viz.draw.badge(ctx, cx, h - 15, `Te = ${tqCur.total.toFixed(2)}  (永磁 ${tqCur.pm.toFixed(2)}${motorType === 'ipm' ? ` + 磁阻 ${Viz.fmt(tqCur.rel, 2, true)}` : ''})`, P.hudBg, {
+      palette: P, textColor: P.text, border: P.hudBorder, mono: true, fontSize: 10.5, radius: 6
+    });
+
+    /* ---------- 右上：转矩角 δ 波形 ---------- */
+    const gx0 = 338, gw = w - gx0 - 18;
+    const topRect = { x: gx0, y: 28, w: gw, h: 102 };
+    const topChannels = [
+      { label: motorType === 'ipm' ? 'FOC MTPA (116°)' : 'FOC (90°)', color: P.good, width: 2.2, fn: () => optDeg }
+    ];
+    if (compare) {
+      topChannels.unshift({ label: '六步换相 δ', color: P.warn, width: 2.1, fn: (tn) => sixStepDelta(tn * 360) });
+    }
+    if (manualMode) {
+      topChannels.push({ label: `手动 δ=${manualDelta.toFixed(0)}°`, color: P.cyan, width: 2.2, dash: [6, 3], fn: () => manualDelta });
+    }
+
+    Viz.draw.scope(ctx, topRect, {
+      palette: P,
+      title: '转矩角 δ 随转子电角度变化',
+      xMin: 0, xMax: 360, xUnit: '°',
+      yMin: 0, yMax: 180, yUnit: '°',
+      grid: { xSteps: 6, ySteps: 3, subDiv: 2, yDigits: 0, showXTicks: false },
+      cursor: rotorDeg / 360,
+      channels: topChannels
+    });
+
+    /* ---------- 右下：归一化电磁转矩 Te 波形 + 13.4% 脉动带 ---------- */
+    const botRect = { x: gx0, y: 162, w: gw, h: 104 };
+    const yMaxTq = motorType === 'ipm' ? 1.35 : 1.15;
+    const botChannels = [
+      { label: motorType === 'ipm' ? `FOC MTPA (${tqOpt.total.toFixed(2)})` : 'FOC (1.00)', color: P.good, width: 2.3, fn: () => tqOpt.total }
+    ];
+    if (compare) {
+      botChannels.unshift({
+        label: '六步换相 Te',
+        color: P.warn,
+        width: 2.1,
+        fn: (tn) => calcTorque(sixStepDelta(tn * 360), motorType).total
+      });
+    }
+    if (manualMode) {
+      botChannels.push({
+        label: `手动 Te=${tqCur.total.toFixed(2)}`,
+        color: P.cyan,
+        width: 2.2,
+        dash: [6, 3],
+        fn: () => tqCur.total
+      });
+    }
+
+    const limitBands = [];
+    if (compare && motorType === 'spm') {
+      limitBands.push({ y0: 0.866, y1: 1.0, color: P.warn, alpha: 0.16, label: '六步脉动 13.4%' });
+    } else if (motorType === 'ipm') {
+      limitBands.push({ y0: 1.0, y1: tqOpt.total, color: P.purple, alpha: 0.14, label: '+17.4% 磁阻增矩' });
+    }
+
+    Viz.draw.scope(ctx, botRect, {
+      palette: P,
+      title: motorType === 'ipm' ? '归一化转矩  sinδ − 0.35·sin2δ (SPM vs IPM)' : '归一化转矩  Te / Te,max = sinδ',
+      xMin: 0, xMax: 360, xUnit: '°',
+      yMin: 0, yMax: yMaxTq,
+      grid: { xSteps: 6, ySteps: 3, subDiv: 2, yDigits: 1 },
+      limitBands,
+      cursor: rotorDeg / 360,
+      channels: botChannels
+    });
+
+    if (readout) {
+      readout.textContent = `转子角=${rotorDeg.toFixed(0)}°  δ=${curDelta.toFixed(1)}°  Te=${tqCur.total.toFixed(2)}  ${motorType === 'ipm' ? 'IPM (MTPA=116°)' : 'SPM (最优=90°)'}${manualMode ? ' [手动 δ]' : ''}`;
+    }
+  }
+
+  const loop = Viz.createLoop('cv-torque', {
+    playing: false,
+    playBtn: 'btn-tq-play',
+    stepDt: 1 / 12,
+    onFrame(dt) {
+      if (dt > 0) {
+        tDeg = (tDeg + 42 * dt) % 360;
+      }
+      render();
+    },
+    onReset() {
+      tDeg = 18;
+      motorType = 'spm';
+      manualMode = false;
+      manualDelta = 90;
+      if (modeChk) modeChk.checked = true;
+      if (sliderCtrl.delta) sliderCtrl.delta.set(90);
+      if (presetCtrl) presetCtrl.setActive('auto');
+      if (motorToggle) motorToggle.set(false, true);
+    }
   });
 
-  // 六步换相：定子电流矢量被离散到 6 个方向（间隔 60°），转子匀速转
-  // δ = 定子电流方向 - 转子磁场(d轴)方向，在 60°~120° 间锯齿
-  function sixStepDelta(rotorDeg) {
-    // 定子矢量锁定在最近的 60° 倍数（超前转子）
-    const sector = Math.floor((((rotorDeg % 360) + 360) % 360) / 60);
-    const statorDeg = sector * 60 + 90; // 理想换相点：领先 sector 中心 90°
-    let delta = statorDeg - rotorDeg;
-    // 归一化到 0..180
-    delta = ((delta % 360) + 360) % 360;
-    if (delta > 180) delta = 360 - delta;
-    return delta; // 实际在 60~120 间变化
+  if (stepBtn) {
+    stepBtn.addEventListener('click', () => {
+      if (loop.playing) loop.setPlaying(false);
+      tDeg = (tDeg + 6) % 360;
+      loop.markDirty();
+    });
   }
+  if (modeChk) modeChk.addEventListener('change', () => { manualMode = false; if (presetCtrl) presetCtrl.setActive('auto'); loop.markDirty(); });
 
-  function draw() {
-    ctx.clearRect(0, 0, w, h);
-    const compare = modeChk ? modeChk.checked : true;
-    const rotorDeg = tDeg % 360;
-
-    // 当前 δ（六步换相 / FOC）
-    const delta6 = sixStepDelta(rotorDeg);
-    const deltaFoc = 90;
-
-    /* ---------- 左：dq 矢量示意 ---------- */
-    const L = 300, cx = L / 2, cy = h / 2, R = 100;
-    // 标题
-    label(ctx, '转子 dq 坐标系（俯视）', cx, 16, COL.dim, 13);
-    drawCircleGrid(ctx, cx, cy, R);
-    // d 轴（转子磁场方向，蓝色，随转子转）
-    const dAng = -rotorDeg * Math.PI / 180; // 屏幕 y 向下，取负使逆时针为正
-    const dx = cx + Math.cos(dAng) * R, dy = cy + Math.sin(dAng) * R;
-    arrow(ctx, cx, cy, dx, dy, '#3498db', 3.5, 11);
-    // 标签半径从 R+30 收到 R+16：转到正上方时会撞到顶部标题
-    label(ctx, 'd (转子磁场)', dx + 16 * Math.cos(dAng), dy + 16 * Math.sin(dAng), '#3498db', 12);
-    // q 轴（领先 d 90°）
-    const qAng = dAng - Math.PI / 2;
-    const qx = cx + Math.cos(qAng) * R * 0.7, qy = cy + Math.sin(qAng) * R * 0.7;
-    arrow(ctx, cx, cy, qx, qy, 'rgba(52,152,219,.4)', 1.5, 7);
-    label(ctx, 'q', qx + 18 * Math.cos(qAng), qy + 18 * Math.sin(qAng), 'rgba(52,152,219,.6)', 11);
-
-    // 定子电流矢量（白色）：FOC 模式恒在 q 轴；六步模式离散
-    let statorAng;
-    if (compare) {
-      // 六步换相：离散到 60° 倍数
-      const sector = Math.floor((((rotorDeg % 360) + 360) % 360) / 60);
-      statorAng = -(sector * 60 + 90) * Math.PI / 180;
-    } else {
-      statorAng = dAng - Math.PI / 2; // FOC：恒在 q 轴
+  const motorToggle = controls ? addToggleButton(controls, '✓ IPM 内嵌式 (MTPA)', 'SPM 表贴式 (Ld=Lq)', false, v => {
+    motorType = v ? 'ipm' : 'spm';
+    if (manualMode && Math.abs(manualDelta - 90) < 2 && v) {
+      manualDelta = Math.round(MTPA_IPM_DEG);
+      if (sliderCtrl.delta) sliderCtrl.delta.set(manualDelta);
     }
-    const sx = cx + Math.cos(statorAng) * R, sy = cy + Math.sin(statorAng) * R;
-    arrow(ctx, cx, cy, sx, sy, COL.white, 3.5, 11);
-    label(ctx, '定子电流', sx + 16 * Math.cos(statorAng), sy + 16 * Math.sin(statorAng), COL.white, 12);
+    loop.markDirty();
+  }) : null;
+  if (controls) addResetButton(controls, () => loop.reset());
 
-    // δ 弧线标注
-    ctx.strokeStyle = COL.warn; ctx.lineWidth = 2;
-    ctx.beginPath();
-    const a0 = dAng, a1 = statorAng;
-    ctx.arc(cx, cy, 42, Math.min(a0, a1), Math.max(a0, a1));
-    ctx.stroke();
-    const midA = (a0 + a1) / 2;
-    const curDelta = compare ? delta6 : deltaFoc;
-    label(ctx, 'δ=' + curDelta.toFixed(0) + '°', cx + Math.cos(midA) * 62, cy + Math.sin(midA) * 62, COL.warn, 13);
-
-    /* ---------- 右上：δ 随时间 ---------- */
-    const gx0 = L + 30, gw = w - gx0 - 20;
-    const topY0 = 30, topH = h * 0.32;
-    label(ctx, '转矩角 δ 随转子转角', gx0 + gw / 2, 14, COL.dim, 13);
-    ctx.strokeStyle = COL.grid; ctx.strokeRect(gx0, topY0, gw, topH);
-    for (const deg of [60, 90, 120]) {
-      const y = topY0 + topH - (deg / 180) * topH;
-      ctx.strokeStyle = COL.grid;
-      ctx.beginPath(); ctx.moveTo(gx0, y); ctx.lineTo(gx0 + gw, y); ctx.stroke();
-      label(ctx, deg + '°', gx0 - 18, y, COL.dim, 10);
+  const presetCtrl = controls ? addPresetBar(controls, '观察模式', [
+    { key: 'auto', label: '六步 vs FOC 自动' },
+    { key: 'manual90', label: '手动 δ=90° (SPM 最优)' },
+    { key: 'mtpa', label: 'IPM MTPA δ=116°' },
+    { key: 'weak', label: '深度弱磁 δ=140°' }
+  ], (key) => {
+    if (key === 'auto') {
+      manualMode = false;
+    } else if (key === 'manual90') {
+      manualMode = true; manualDelta = 90;
+      if (sliderCtrl.delta) sliderCtrl.delta.set(90);
+    } else if (key === 'mtpa') {
+      manualMode = true; motorType = 'ipm'; manualDelta = 116;
+      if (motorToggle) motorToggle.set(true, true);
+      if (sliderCtrl.delta) sliderCtrl.delta.set(116);
+    } else if (key === 'weak') {
+      manualMode = true; manualDelta = 140;
+      if (sliderCtrl.delta) sliderCtrl.delta.set(140);
     }
-    // 曲线
-    ctx.lineWidth = 2;
-    // 六步换相 δ
-    if (compare) {
-      ctx.strokeStyle = COL.warn; ctx.beginPath();
-      for (let x = 0; x <= gw; x++) {
-        const rd = (x / gw) * 360;
-        const dv = sixStepDelta(rd);
-        const y = topY0 + topH - (dv / 180) * topH;
-        x === 0 ? ctx.moveTo(gx0 + x, y) : ctx.lineTo(gx0 + x, y);
+    loop.markDirty();
+  }, 'auto') : null;
+
+  const sliderCtrl = controls ? addSliderGrid(controls, [
+    {
+      key: 'delta', label: '手动转矩角 δ', min: 0, max: 180, step: 1, value: 90,
+      format: v => `${v}°`,
+      onInput: (v) => {
+        manualMode = true;
+        manualDelta = v;
+        if (presetCtrl) presetCtrl.clearActive();
+        loop.markDirty();
       }
-      ctx.stroke();
     }
-    // FOC δ=90
-    ctx.strokeStyle = COL.good; ctx.beginPath();
-    const y90 = topY0 + topH - (90 / 180) * topH;
-    ctx.moveTo(gx0, y90); ctx.lineTo(gx0 + gw, y90); ctx.stroke();
-
-    // 当前点
-    const curX = gx0 + (rotorDeg / 360) * gw;
-    if (compare) {
-      const yd = topY0 + topH - (delta6 / 180) * topH;
-      ctx.fillStyle = COL.warn; ctx.beginPath(); ctx.arc(curX, yd, 5, 0, TAU); ctx.fill();
-    }
-    ctx.fillStyle = COL.good; ctx.beginPath(); ctx.arc(curX, y90, 5, 0, TAU); ctx.fill();
-    // 扫描线
-    ctx.strokeStyle = COL.faint; ctx.setLineDash([3, 3]);
-    ctx.beginPath(); ctx.moveTo(curX, topY0); ctx.lineTo(curX, topY0 + topH); ctx.stroke();
-    ctx.setLineDash([]);
-
-    /* ---------- 右下：转矩随时间 ---------- */
-    const botY0 = topY0 + topH + 40, botH = h - botY0 - 24;
-    label(ctx, '归一化转矩  sinδ', gx0 + gw / 2, botY0 - 14, COL.dim, 13);
-    ctx.strokeStyle = COL.grid; ctx.strokeRect(gx0, botY0, gw, botH);
-    // 六步换相转矩
-    if (compare) {
-      ctx.strokeStyle = COL.warn; ctx.lineWidth = 2; ctx.beginPath();
-      for (let x = 0; x <= gw; x++) {
-        const rd = (x / gw) * 360;
-        const tq = Math.sin(sixStepDelta(rd) * Math.PI / 180);
-        const y = botY0 + botH - tq * botH;
-        x === 0 ? ctx.moveTo(gx0 + x, y) : ctx.lineTo(gx0 + x, y);
-      }
-      ctx.stroke();
-    }
-    // FOC 转矩 = 1
-    ctx.strokeStyle = COL.good; ctx.beginPath();
-    ctx.moveTo(gx0, botY0); ctx.lineTo(gx0 + gw, botY0); ctx.stroke();
-    // 当前点
-    if (compare) {
-      const tq6 = Math.sin(delta6 * Math.PI / 180);
-      const y6 = botY0 + botH - tq6 * botH;
-      ctx.fillStyle = COL.warn; ctx.beginPath(); ctx.arc(curX, y6, 5, 0, TAU); ctx.fill();
-      label(ctx, tq6.toFixed(2), curX, y6 + 16, COL.warn, 11);   // 值标在点下方
-    }
-    ctx.fillStyle = COL.good; ctx.beginPath(); ctx.arc(curX, botY0, 5, 0, TAU); ctx.fill();
-    // FOC 转矩恒为 1：写成静态标注（原来跟着点跑，δ=90° 时会和六步转矩值叠在一起）
-    label(ctx, 'FOC = 1.00', gx0 + gw - 36, botY0 - 13, COL.good, 11);
-    // 扫描线
-    ctx.strokeStyle = COL.faint; ctx.setLineDash([3, 3]);
-    ctx.beginPath(); ctx.moveTo(curX, botY0); ctx.lineTo(curX, botY0 + botH); ctx.stroke();
-    ctx.setLineDash([]);
-
-    // 图例
-    ctx.fillStyle = COL.warn; ctx.fillRect(gx0 + 6, botY0 + botH + 4, 14, 4);
-    label(ctx, '六步换相（脉动 ±13%）', gx0 + 26, botY0 + botH + 6, COL.warn, 11, 'left');
-    ctx.fillStyle = COL.good; ctx.fillRect(gx0 + 200, botY0 + botH + 4, 14, 4);
-    label(ctx, 'FOC（恒定最优）', gx0 + 220, botY0 + botH + 6, COL.good, 11, 'left');
-
-    const tqNow = Math.sin(curDelta * Math.PI / 180);
-    readout.textContent = `转子角=${rotorDeg.toFixed(0)}°  δ=${curDelta.toFixed(0)}°  转矩=${tqNow.toFixed(2)}`;
-  }
-
-  function tick() {
-    if (player.playing) { tDeg = (tDeg + 0.5) % 360; } // 降速
-    draw(); requestAnimationFrame(tick);
-  }
-  if (modeChk) modeChk.addEventListener('change', draw);
-  tick();
+  ]) : {};
 })();
 
 /* ============================================================
-   图 2-1：Clarke 变换可视化
+   图 2-1：Clarke 变换可视化（a 轴=0° 严格对齐 α 轴 + 等幅/等功率 + 零偏故障）
    ============================================================ */
 (function clarkeViz() {
   const three = setupCanvas('cv-clarke-3ph');
   const ab = setupCanvas('cv-clarke-ab');
   if (!three || !ab) return;
-  const player = makePlayer('btn-cl-play');
+
+  const block = document.getElementById('viz-clarke');
+  const controls = block ? block.querySelector('.viz-controls') : null;
   const timeSlider = document.getElementById('cl-time');
   const readout = document.getElementById('cl-readout');
-  let tDeg = 0;
 
-  function draw() {
-    const r = tDeg * Math.PI / 180;
-    const ia = Math.cos(r), ib = Math.cos(r - TAU / 3), ic = Math.cos(r + TAU / 3);
-    const alpha = ia, beta = (ib - ic) / Math.sqrt(3);
+  let tDeg = 35;
+  let powerInv = false; // false = 等幅值 (2/3), true = 等功率 (√(2/3))
+  let biasA = 0;        // 零点偏置故障 Δia (-0.4..+0.4)
 
-    // --- 左：三相 ---
+  function clarkeCalc(deg, bias, eqPower) {
+    const r = deg * Math.PI / 180;
+    const ia = Math.cos(r) + bias;
+    const ib = Math.cos(r - TAU / 3);
+    const ic = Math.cos(r + TAU / 3);
+    const k = eqPower ? Math.sqrt(2 / 3) : (2 / 3);
+    const alpha = k * (ia - 0.5 * ib - 0.5 * ic);
+    const beta = k * (Math.sqrt(3) / 2) * (ib - ic);
+    const i0 = eqPower ? (ia + ib + ic) / Math.sqrt(3) : (ia + ib + ic) / 3;
+    return { ia, ib, ic, alpha, beta, i0, k };
+  }
+
+  function render() {
+    const deg = ((tDeg % 360) + 360) % 360;
+    const st = clarkeCalc(deg, biasA, powerInv);
+    const mag = Math.hypot(st.alpha, st.beta);
+    const Runit = 92; // 单位幅值对应像素半径
+
+    /* ---------- 左：三相静止绕组（a=0°, b=+120°, c=-120°，与 α 轴严格对齐！） ---------- */
     {
-      const { ctx, cx, cy } = three; const R = 110;
-      ctx.clearRect(0, 0, three.w, three.h);
-      drawCircleGrid(ctx, cx, cy, R);
+      const { ctx, w, h } = three;
+      const P = beginCanvasFrame(ctx, w, h, true);
+      const cx = w * 0.5, cy = h * 0.49;
+
+      Viz.draw.polarGrid(ctx, cx, cy, Runit, {
+        palette: P, rings: [0.5, 1.0], sectors: 6, angleStep: 60,
+        showAngleLabels: false, crossAxes: false
+      });
+
       const axes = [
-        { ang: -Math.PI / 2, color: COL.a, name: 'a', val: ia },
-        { ang: -Math.PI / 2 + TAU / 3, color: COL.b, name: 'b', val: ib },
-        { ang: -Math.PI / 2 - TAU / 3, color: COL.c, name: 'c', val: ic }
+        { ang: 0, color: P.a, name: 'a (0°)', val: st.ia },
+        { ang: TAU / 3, color: P.b, name: 'b (+120°)', val: st.ib },
+        { ang: -TAU / 3, color: P.c, name: 'c (−120°)', val: st.ic }
       ];
-      for (const ax of axes) {
-        const x = cx + Math.cos(ax.ang) * (R + 6), y = cy + Math.sin(ax.ang) * (R + 6);
-        ctx.strokeStyle = ax.color + '44';
-        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke();
-        label(ctx, ax.name, cx + Math.cos(ax.ang) * (R + 18), cy + Math.sin(ax.ang) * (R + 18), ax.color);
-        const vx = cx + Math.cos(ax.ang) * ax.val * R, vy = cy + Math.sin(ax.ang) * ax.val * R;
-        arrow(ctx, cx, cy, vx, vy, ax.color, 2, 6);
+
+      // 三相坐标轴线
+      for (let i = 0; i < 3; i++) {
+        const ax = axes[i];
+        const ca = -ax.ang;
+        ctx.save();
+        ctx.strokeStyle = vAlpha(ax.color, 0.35);
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(cx - Math.cos(ca) * Runit, cy - Math.sin(ca) * Runit);
+        ctx.lineTo(cx + Math.cos(ca) * (Runit + 12), cy + Math.sin(ca) * (Runit + 12));
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+        Viz.text(ctx, ax.name, cx + Math.cos(ca) * (Runit + 24), cy + Math.sin(ca) * (Runit + 22), {
+          palette: P, color: ax.color, size: 10.5, bold: true, align: 'center'
+        });
       }
-      label(ctx, '三相静止绕组', cx, 18, COL.dim, 13);
+
+      // 原点起的三相分矢量 + 首尾叠加平行四边形虚线链
+      let px = cx, py = cy;
+      for (let i = 0; i < 3; i++) {
+        const ax = axes[i];
+        const ca = -ax.ang;
+        const dx = st.k * ax.val * Runit * Math.cos(ca);
+        const dy = st.k * ax.val * Runit * Math.sin(ca);
+        if (Math.hypot(dx, dy) > 1.5) {
+          Viz.draw.vector(ctx, cx, cy, cx + dx, cy + dy, {
+            palette: P, color: ax.color, width: 2.0, head: 6.5, alpha: 0.65, glow: false
+          });
+          Viz.draw.vector(ctx, px, py, px + dx, py + dy, {
+            palette: P, color: ax.color, width: 1.9, head: 6, dash: [4, 3], glow: false
+          });
+        }
+        px += dx; py += dy;
+      }
+
+      // 首尾叠加的合成矢量
+      Viz.draw.vector(ctx, cx, cy, px, py, {
+        palette: P, color: P.text, width: 2.8, head: 9.5, originDot: true
+      });
+
+      Viz.text(ctx, '三相绕组轴 (a 轴水平向右与 α 对齐)', w * 0.5, 16, {
+        palette: P, color: P.text, size: 11.5, bold: true, align: 'center'
+      });
+
+      Viz.draw.hud(ctx, 10, h - 8, w - 20, [
+        { label: 'iₐ', value: Viz.fmt(st.ia, 2, true), color: P.a },
+        { label: 'i_b', value: Viz.fmt(st.ib, 2, true), color: P.b },
+        { label: 'i_c', value: Viz.fmt(st.ic, 2, true), color: P.c },
+        { label: '零序 i₀', value: Viz.fmt(st.i0, 3, true), color: Math.abs(st.i0) > 0.005 ? P.danger : P.good }
+      ], { palette: P, baseline: 'bottom', cols: 2, rowHeight: 16, padY: 5, padX: 10, fontSize: 10.5 });
     }
-    // --- 右：αβ ---
+
+    /* ---------- 右：αβ 正交平面 + 正交投影虚线 + 轨迹偏心 ---------- */
     {
-      const { ctx, cx, cy } = ab; const R = 110;
-      ctx.clearRect(0, 0, ab.w, ab.h);
-      drawCircleGrid(ctx, cx, cy, R);
-      label(ctx, 'α', cx + R + 16, cy, COL.alpha);
-      label(ctx, 'β', cx, cy - R - 14, COL.beta);
-      // 轨迹
-      ctx.strokeStyle = '#ffffff18';
-      ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.stroke();
-      const x = cx + alpha * R, y = cy - beta * R;
-      arrow(ctx, cx, cy, x, y, COL.white, 3, 10);
-      label(ctx, 'iα=' + alpha.toFixed(2), cx, cy + R + 18, COL.alpha, 12);
-      label(ctx, 'iβ=' + beta.toFixed(2), cx, cy + R + 34, COL.beta, 12);
-      label(ctx, 'αβ 合成矢量', cx, 18, COL.dim, 13);
+      const { ctx, w, h } = ab;
+      const P = beginCanvasFrame(ctx, w, h, true);
+      const cx = w * 0.5, cy = h * 0.49;
+
+      Viz.draw.polarGrid(ctx, cx, cy, Runit, {
+        palette: P, rings: [0.5, 1.0], sectors: 6, angleStep: 60,
+        showAngleLabels: false, axesLabels: { x: 'α', y: 'β' }
+      });
+
+      // 等功率标度参考圆 (r = √(3/2) ≈ 1.225)
+      if (powerInv) {
+        ctx.save();
+        ctx.strokeStyle = vAlpha(P.purple, 0.45);
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.arc(cx, cy, Runit * Math.sqrt(1.5), 0, TAU);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
+      // 实际轨迹圆（有零点偏置时整体向右/左偏心！）
+      const offX = st.k * biasA * Runit;
+      const rTraj = (powerInv ? Math.sqrt(1.5) : 1.0) * Runit;
+      ctx.save();
+      ctx.strokeStyle = vAlpha(Math.abs(biasA) > 0.01 ? P.danger : P.accent, 0.65);
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.arc(cx + offX, cy, rTraj, 0, TAU);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (Math.abs(biasA) > 0.01) {
+        ctx.fillStyle = P.danger;
+        ctx.beginPath(); ctx.arc(cx + offX, cy, 3.5, 0, TAU); ctx.fill();
+      }
+      ctx.restore();
+
+      const vx = cx + st.alpha * Runit;
+      const vy = cy - st.beta * Runit;
+
+      // 正交投影虚线 + 轴上粗投影分量
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = vAlpha(P.alpha, 0.72);
+      ctx.beginPath(); ctx.moveTo(vx, vy); ctx.lineTo(vx, cy); ctx.stroke();
+      ctx.strokeStyle = vAlpha(P.beta, 0.72);
+      ctx.beginPath(); ctx.moveTo(vx, vy); ctx.lineTo(cx, vy); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      if (Math.abs(st.alpha) > 0.02) {
+        Viz.draw.vector(ctx, cx, cy, vx, cy, { palette: P, color: P.alpha, width: 2.5, head: 7.5, glow: false });
+      }
+      if (Math.abs(st.beta) > 0.02) {
+        Viz.draw.vector(ctx, cx, cy, cx, vy, { palette: P, color: P.beta, width: 2.5, head: 7.5, glow: false });
+      }
+
+      // 合成矢量
+      Viz.draw.vector(ctx, cx, cy, vx, vy, {
+        palette: P, color: P.text, width: 3.1, head: 10, originDot: true,
+        label: 'i_αβ', labelBg: true, labelOffset: 14
+      });
+
+      Viz.text(ctx, powerInv ? 'αβ 平面 · 等功率 (k = √(2/3))' : 'αβ 平面 · 等幅值 (k = 2/3)', w * 0.5, 16, {
+        palette: P, color: powerInv ? P.purple : P.accent, size: 11.5, bold: true, align: 'center'
+      });
+
+      Viz.draw.hud(ctx, 10, h - 8, w - 20, [
+        { label: 'i_α', value: Viz.fmt(st.alpha, 2, true), color: P.alpha },
+        { label: 'i_β', value: Viz.fmt(st.beta, 2, true), color: P.beta },
+        { label: '|i_αβ|', value: mag.toFixed(3), color: P.text },
+        { label: '圆心偏移', value: Math.abs(biasA) > 0.005 ? `${Viz.fmt(st.k * biasA, 2, true)} 偏心` : '0.00 同心', color: Math.abs(biasA) > 0.005 ? P.danger : P.good }
+      ], { palette: P, baseline: 'bottom', cols: 2, rowHeight: 16, padY: 5, padX: 10, fontSize: 10.5 });
     }
-    readout.textContent = `ia=${ia.toFixed(2)} ib=${ib.toFixed(2)} ic=${ic.toFixed(2)}`;
+
+    if (readout) {
+      readout.textContent = `${powerInv ? '等功率 √(2/3)' : '等幅值 2/3'}  iα=${Viz.fmt(st.alpha, 2, true)}  iβ=${Viz.fmt(st.beta, 2, true)}  |i|=${mag.toFixed(3)}  i₀=${Viz.fmt(st.i0, 3, true)}`;
+    }
   }
-  function tick() {
-    if (player.playing) { tDeg = (tDeg + 0.8) % 360; timeSlider.value = tDeg.toFixed(0); }
-    draw(); requestAnimationFrame(tick);
-  }
-  timeSlider.addEventListener('input', () => { tDeg = +timeSlider.value; });
-  tick();
+
+  const loop = Viz.createLoop(['cv-clarke-3ph', 'cv-clarke-ab'], {
+    playing: false,
+    playBtn: 'btn-cl-play',
+    onFrame(dt) {
+      if (dt > 0) {
+        tDeg = (tDeg + 50 * dt) % 360;
+        if (timeSlider) timeSlider.value = Math.round(tDeg);
+      }
+      render();
+    },
+    onReset() {
+      tDeg = 35;
+      powerInv = false;
+      biasA = 0;
+      if (timeSlider) timeSlider.value = '35';
+      if (scaleToggle) scaleToggle.set(false, true);
+      if (sliderCtrl.bias) sliderCtrl.bias.set(0);
+    }
+  });
+
+  if (timeSlider) timeSlider.addEventListener('input', () => { tDeg = +timeSlider.value; loop.markDirty(); });
+
+  const scaleToggle = controls ? addToggleButton(controls, '✓ 等功率 √(2/3)', '等幅值 2/3 (点击切等功率)', false, v => {
+    powerInv = v;
+    loop.markDirty();
+  }) : null;
+  if (controls) addResetButton(controls, () => loop.reset());
+  const sliderCtrl = controls ? addSliderGrid(controls, [
+    {
+      key: 'bias', label: 'A 相零点偏置故障 Δiₐ', min: -0.40, max: 0.40, step: 0.02, value: 0,
+      format: v => Viz.fmt(v, 2, true),
+      onInput: (v) => { biasA = v; loop.markDirty(); }
+    }
+  ]) : {};
 })();
 
 /* ============================================================
-   图 3-1：Park 变换可视化
+   图 3-1：Park 变换可视化（修复暂停冲白 + 双分屏示波器 + 编码器零偏/弱磁）
    ============================================================ */
 (function parkViz() {
   const plane = setupCanvas('cv-park-plane');
   const wave = setupCanvas('cv-park-wave');
   if (!plane || !wave) return;
-  const player = makePlayer('btn-pk-play');
+
+  const block = document.getElementById('viz-park');
+  const controls = block ? block.querySelector('.viz-controls') : null;
   const speedSlider = document.getElementById('pk-speed');
   const speedVal = document.getElementById('pk-speed-val');
   const readout = document.getElementById('pk-readout');
-  let tDeg = 0;
-  const hist = []; // 记录波形历史
 
-  function draw() {
-    const wr = tDeg * Math.PI / 180;          // 电流矢量角度
-    const dqRatio = +speedSlider.value / 100; // dq 系转速比
-    const th = wr * dqRatio;                  // dq 系角度
-    // 电流矢量（在 αβ 系中匀速旋转，幅值 1）
-    const alpha = Math.cos(wr), beta = Math.sin(wr);
-    const c = Math.cos(th), s = Math.sin(th);
+  const HIST_MAX = 240;
+  let tDeg = 0;
+  let thetaOffDeg = 0;   // 编码器零偏 (-45..+45 deg)
+  let betaIDeg = 90;     // 电流角 (0..180 deg, 90° => id=0, >90° => 弱磁 id<0)
+  const hist = [];
+
+  function sampleAt(deg) {
+    const wr = deg * Math.PI / 180;
+    const dqRatio = speedSlider ? (+speedSlider.value / 100) : 1;
+    const phiI = wr + betaIDeg * Math.PI / 180;
+    const thTrue = wr * dqRatio;
+    const thEst = thTrue + thetaOffDeg * Math.PI / 180;
+    const alpha = Math.cos(phiI);
+    const beta = Math.sin(phiI);
+    const c = Math.cos(thEst), s = Math.sin(thEst);
     const d = alpha * c + beta * s;
     const q = -alpha * s + beta * c;
+    return { alpha, beta, d, q, thTrue, thEst, phiI, dqRatio };
+  }
 
-    hist.push({ alpha, beta, d, q });
-    if (hist.length > 300) hist.shift();
-
-    // --- 左：平面 ---
-    {
-      const { ctx, cx, cy } = plane; const R = 110;
-      ctx.clearRect(0, 0, plane.w, plane.h);
-      drawCircleGrid(ctx, cx, cy, R);
-      // 静止 αβ 轴：标签往里收，避开旋转的 d/q 标签（它们在半径 R+18 的圆环上扫过）
-      label(ctx, 'α', cx + R - 18, cy + 15, COL.dim);
-      label(ctx, 'β', cx + 15, cy - R + 18, COL.dim);
-      // 旋转 dq 轴（绿色）
-      const dx = cx + Math.cos(th) * (R + 6), dy = cy - Math.sin(th) * (R + 6);
-      const qx = cx + Math.cos(th + Math.PI / 2) * (R + 6), qy = cy - Math.sin(th + Math.PI / 2) * (R + 6);
-      arrow(ctx, cx, cy, dx, dy, COL.dq, 1.5, 6);
-      arrow(ctx, cx, cy, qx, qy, COL.dq, 1.5, 6);
-      label(ctx, 'd', dx + 12 * Math.cos(th), dy - 12 * Math.sin(th), COL.dq);
-      label(ctx, 'q', qx + 12 * Math.cos(th + Math.PI / 2), qy - 12 * Math.sin(th + Math.PI / 2), COL.dq);
-      // 电流矢量
-      const vx = cx + alpha * R, vy = cy - beta * R;
-      arrow(ctx, cx, cy, vx, vy, COL.white, 3, 10);
-      // 两行固定文字挪到 d/q 标签旋转圆环（半径 R+18）之外，避免转过去时叠字
-      label(ctx, `同步=${(dqRatio * 100).toFixed(0)}%`, cx, 13, COL.dim, 13);
-      label(ctx, `id=${d.toFixed(2)}  iq=${q.toFixed(2)}`, cx, cy + R + 38, COL.accent, 13);
+  function seedHistory() {
+    hist.length = 0;
+    const startDeg = tDeg - (HIST_MAX - 1) * 2.2;
+    for (let i = 0; i < HIST_MAX; i++) {
+      const s = sampleAt(startDeg + i * 2.2);
+      hist.push({ alpha: s.alpha, beta: s.beta, d: s.d, q: s.q });
     }
-    // --- 右：波形 ---
+  }
+
+  seedHistory();
+
+  function render() {
+    const st = sampleAt(tDeg);
+    if (speedVal && speedSlider) speedVal.textContent = speedSlider.value + '%';
+
+    /* ---------- 左：αβ 与旋转 dq 平面 + 转子简图 + 正交投影 ---------- */
+    {
+      const { ctx, w, h } = plane;
+      const P = beginCanvasFrame(ctx, w, h, true);
+      const cx = w * 0.5, cy = h * 0.5;
+      const R = 98;
+
+      Viz.draw.polarGrid(ctx, cx, cy, R, {
+        palette: P, rings: [0.5, 1.0], sectors: 6, angleStep: 60,
+        showAngleLabels: false, axesLabels: { x: 'α', y: 'β' }
+      });
+
+      // 转子 N/S 简图（按真实转子角 thTrue）
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(-st.thTrue);
+      const rRot = 26;
+      ctx.fillStyle = vAlpha(P.a, 0.65);
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, rRot, -Math.PI / 2, Math.PI / 2); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = vAlpha(P.c, 0.65);
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, rRot, Math.PI / 2, Math.PI * 1.5); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = vAlpha(P.text, 0.45); ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(0, 0, rRot, 0, TAU); ctx.stroke();
+      ctx.restore();
+      Viz.text(ctx, 'N', cx + 14 * Math.cos(-st.thTrue), cy + 14 * Math.sin(-st.thTrue), { color: '#fff', size: 10, bold: true, align: 'center' });
+      Viz.text(ctx, 'S', cx - 14 * Math.cos(-st.thTrue), cy - 14 * Math.sin(-st.thTrue), { color: '#fff', size: 10, bold: true, align: 'center' });
+
+      // 若存在编码器零偏，画真实 d 轴虚线和零偏角弧
+      if (Math.abs(thetaOffDeg) > 0.5) {
+        ctx.save();
+        ctx.strokeStyle = vAlpha(P.danger, 0.6);
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + Math.cos(-st.thTrue) * (R + 6), cy + Math.sin(-st.thTrue) * (R + 6));
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+        Viz.draw.arcAngle(ctx, cx, cy, 42, st.thTrue, st.thEst, {
+          palette: P, math: true, color: P.danger, width: 1.8, fillAlpha: 0.2,
+          label: `Δθ=${Viz.fmt(thetaOffDeg, 0, true)}°`, labelRadius: 56, labelSize: 10, mono: true
+        });
+      }
+
+      // 旋转 dq 轴（按控制器估计角 thEst）
+      const dCos = Math.cos(-st.thEst), dSin = Math.sin(-st.thEst);
+      const qAng = st.thEst + Math.PI / 2;
+      const qCos = Math.cos(-qAng), qSin = Math.sin(-qAng);
+
+      Viz.draw.vector(ctx, cx, cy, cx + dCos * (R + 10), cy + dSin * (R + 10), {
+        palette: P, color: P.dAxis, width: 2.0, head: 7.5, glow: false, label: 'd', labelOffset: 12
+      });
+      Viz.draw.vector(ctx, cx, cy, cx + qCos * (R + 10), cy + qSin * (R + 10), {
+        palette: P, color: P.qAxis, width: 2.0, head: 7.5, glow: false, label: 'q', labelOffset: 12
+      });
+
+      // 矢量向旋转 d/q 轴的正交投影
+      const vx = cx + st.alpha * R, vy = cy - st.beta * R;
+      const pdx = cx + st.d * R * dCos, pdy = cy + st.d * R * dSin;
+      const pqx = cx + st.q * R * qCos, pqy = cy + st.q * R * qSin;
+
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = vAlpha(P.dAxis, 0.78);
+      ctx.beginPath(); ctx.moveTo(vx, vy); ctx.lineTo(pdx, pdy); ctx.stroke();
+      ctx.strokeStyle = vAlpha(P.qAxis, 0.78);
+      ctx.beginPath(); ctx.moveTo(vx, vy); ctx.lineTo(pqx, pqy); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // 轴上粗投影点
+      ctx.fillStyle = P.dAxis; ctx.beginPath(); ctx.arc(pdx, pdy, 3.6, 0, TAU); ctx.fill();
+      ctx.fillStyle = P.qAxis; ctx.beginPath(); ctx.arc(pqx, pqy, 3.6, 0, TAU); ctx.fill();
+
+      // 电流矢量 is
+      Viz.draw.vector(ctx, cx, cy, vx, vy, {
+        palette: P, color: P.text, width: 3.1, head: 10, originDot: true,
+        label: 'i_s', labelBg: true, labelOffset: 14
+      });
+
+      Viz.draw.badge(ctx, 10, 16, `同步 ${(st.dqRatio * 100).toFixed(0)}%`, P.hudBg, {
+        palette: P, align: 'left', textColor: Math.abs(st.dqRatio - 1) < 1e-3 ? P.good : P.warn,
+        border: P.hudBorder, mono: true, fontSize: 10.5, radius: 6
+      });
+      Viz.draw.badge(ctx, w - 10, 16, `β_i=${betaIDeg}°`, P.hudBg, {
+        palette: P, align: 'right', textColor: P.cyan, border: P.hudBorder, mono: true, fontSize: 10.5, radius: 6
+      });
+
+      Viz.draw.hud(ctx, 12, h - 8, w - 24, [
+        { label: 'i_d (励磁)', value: Viz.fmt(st.d, 3, true), color: P.dAxis },
+        { label: 'i_q (转矩)', value: Viz.fmt(st.q, 3, true), color: P.qAxis }
+      ], { palette: P, baseline: 'bottom', cols: 2, rowHeight: 18, padY: 5, padX: 10, fontSize: 10.5 });
+    }
+
+    /* ---------- 右：上下双分屏示波器（上：iα,iβ 交流；下：id,iq 直流/拍频） ---------- */
     {
       const { ctx, w, h } = wave;
-      ctx.clearRect(0, 0, w, h);
-      const midY = h / 2, amp = h * 0.36;
-      ctx.strokeStyle = COL.grid;
-      ctx.beginPath(); ctx.moveTo(0, midY); ctx.lineTo(w, midY); ctx.stroke();
-      const series = [
-        { k: 'alpha', color: COL.alpha, name: 'iα' },
-        { k: 'beta', color: COL.beta, name: 'iβ' },
-        { k: 'd', color: '#9b59b6', name: 'id' },
-        { k: 'q', color: COL.warn, name: 'iq' }
-      ];
-      for (const sr of series) {
-        ctx.strokeStyle = sr.color; ctx.lineWidth = sr.k === 'd' || sr.k === 'q' ? 2.5 : 1.5;
-        ctx.beginPath();
-        for (let i = 0; i < hist.length; i++) {
-          const x = (i / 300) * w;
-          const y = midY - hist[i][sr.k] * amp;
-          i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-      }
-      // 图例
-      let lx = 14;
-      for (const sr of series) { label(ctx, sr.name, lx, 16, sr.color, 13, 'left'); lx += 38; }
-      label(ctx, dqRatio === 1 ? 'dq 同步 → id,iq 为直流' : 'dq 失步 → id,iq 变交流', w / 2, h - 14,
-            dqRatio === 1 ? COL.good : COL.warn, 13);
+      const P = beginCanvasFrame(ctx, w, h, true);
+      const topR = { x: 42, y: 30, w: w - 54, h: 112 };
+      const botR = { x: 42, y: 174, w: w - 54, h: 114 };
+
+      const arrA = hist.map(p => p.alpha);
+      const arrB = hist.map(p => p.beta);
+      const arrD = hist.map(p => p.d);
+      const arrQ = hist.map(p => p.q);
+
+      Viz.draw.scope(ctx, topR, {
+        palette: P,
+        title: '静止 αβ 坐标系（正弦交流）',
+        yMin: -1.25, yMax: 1.25,
+        grid: { xSteps: 6, ySteps: 4, subDiv: 2, yDigits: 1, showXTicks: false },
+        channels: [
+          { label: 'i_α', color: P.alpha, width: 2.0, data: arrA, dot: true },
+          { label: 'i_β', color: P.beta, width: 2.0, data: arrB, dot: true }
+        ]
+      });
+
+      const isSync = Math.abs(st.dqRatio - 1) < 1e-3;
+      const statusTxt = !isSync ? 'dq 失步 → 拍频交流'
+        : Math.abs(thetaOffDeg) > 0.5 ? `零偏 ${Viz.fmt(thetaOffDeg, 0, true)}° → dq 耦合`
+        : st.d < -0.05 ? '弱磁区 (i_d < 0)'
+        : '同步锁相 → 纯直流量';
+      const statusCol = !isSync ? P.warn : (Math.abs(thetaOffDeg) > 0.5 ? P.danger : (st.d < -0.05 ? P.purple : P.good));
+
+      Viz.draw.scope(ctx, botR, {
+        palette: P,
+        title: '旋转 dq 坐标系（直流解耦）',
+        yMin: -1.25, yMax: 1.25,
+        grid: { xSteps: 6, ySteps: 4, subDiv: 2, yDigits: 1, showXTicks: false },
+        channels: [
+          { label: 'i_d', color: P.dAxis, width: 2.4, data: arrD, dot: true },
+          { label: 'i_q', color: P.qAxis, width: 2.4, data: arrQ, dot: true }
+        ]
+      });
+
+      Viz.draw.badge(ctx, w * 0.5, h - 14, statusTxt, P.hudBg, {
+        palette: P, textColor: statusCol, border: P.hudBorder, fontSize: 10.5, radius: 6
+      });
     }
-    readout.textContent = `id=${d.toFixed(3)}  iq=${q.toFixed(3)}`;
+
+    if (readout) {
+      readout.textContent = `i_d=${Viz.fmt(st.d, 3, true)}  i_q=${Viz.fmt(st.q, 3, true)}  θ_off=${Viz.fmt(thetaOffDeg, 0, true)}°  β_i=${betaIDeg}°`;
+    }
   }
-  function tick() {
-    if (player.playing) tDeg = (tDeg + 1.2) % 360;
-    draw(); requestAnimationFrame(tick);
+
+  const loop = Viz.createLoop(['cv-park-plane', 'cv-park-wave'], {
+    playing: false,
+    playBtn: 'btn-pk-play',
+    onFrame(dt) {
+      // 关键修复：仅在推进时间 (dt > 0) 时向波形历史写入新采样，暂停重绘绝不冲白波形！
+      if (dt > 0) {
+        tDeg = (tDeg + 66 * dt) % 36000;
+        const s = sampleAt(tDeg);
+        hist.push({ alpha: s.alpha, beta: s.beta, d: s.d, q: s.q });
+        if (hist.length > HIST_MAX) hist.shift();
+      }
+      render();
+    },
+    onReset() {
+      tDeg = 0;
+      thetaOffDeg = 0;
+      betaIDeg = 90;
+      if (speedSlider) speedSlider.value = '100';
+      if (sliderCtrl.off) sliderCtrl.off.set(0);
+      if (sliderCtrl.beta) sliderCtrl.beta.set(90);
+      if (presetCtrl) presetCtrl.setActive('sync');
+      seedHistory();
+    }
+  });
+
+  if (speedSlider) {
+    speedSlider.addEventListener('input', () => {
+      if (presetCtrl) presetCtrl.clearActive();
+      const s = sampleAt(tDeg);
+      hist.push({ alpha: s.alpha, beta: s.beta, d: s.d, q: s.q });
+      if (hist.length > HIST_MAX) hist.shift();
+      loop.markDirty();
+    });
   }
-  speedSlider.addEventListener('input', () => { speedVal.textContent = speedSlider.value + '%'; });
-  tick();
+
+  if (controls) {
+    addResetButton(controls, () => {
+      const s = sampleAt(tDeg);
+      hist.length = 0;
+      hist.push({ alpha: s.alpha, beta: s.beta, d: s.d, q: s.q });
+      loop.markDirty();
+    }, '🧹 清空波形');
+    addResetButton(controls, () => loop.reset());
+  }
+
+  const presetCtrl = controls ? addPresetBar(controls, '典型工况', [
+    { key: 'sync', label: '完美同步 id=0' },
+    { key: 'slip', label: 'dq 失步 80%' },
+    { key: 'offset', label: '编码器偏 25°' },
+    { key: 'fw', label: '弱磁 id<0' }
+  ], (key) => {
+    if (key === 'sync') {
+      if (speedSlider) speedSlider.value = '100';
+      thetaOffDeg = 0; betaIDeg = 90;
+    } else if (key === 'slip') {
+      if (speedSlider) speedSlider.value = '80';
+      thetaOffDeg = 0; betaIDeg = 90;
+    } else if (key === 'offset') {
+      if (speedSlider) speedSlider.value = '100';
+      thetaOffDeg = 25; betaIDeg = 90;
+    } else if (key === 'fw') {
+      if (speedSlider) speedSlider.value = '100';
+      thetaOffDeg = 0; betaIDeg = 125;
+    }
+    if (sliderCtrl.off) sliderCtrl.off.set(thetaOffDeg);
+    if (sliderCtrl.beta) sliderCtrl.beta.set(betaIDeg);
+    seedHistory();
+    loop.markDirty();
+  }, 'sync') : null;
+
+  const sliderCtrl = controls ? addSliderGrid(controls, [
+    {
+      key: 'off', label: '编码器零偏 θ_off', min: -45, max: 45, step: 1, value: 0,
+      format: v => `${Viz.fmt(v, 0, true)}°`,
+      onInput: (v) => {
+        thetaOffDeg = v;
+        if (presetCtrl) presetCtrl.clearActive();
+        seedHistory();
+        loop.markDirty();
+      }
+    },
+    {
+      key: 'beta', label: '电流角 β_i', min: 0, max: 180, step: 1, value: 90,
+      format: v => `${v}°`,
+      onInput: (v) => {
+        betaIDeg = v;
+        if (presetCtrl) presetCtrl.clearActive();
+        seedHistory();
+        loop.markDirty();
+      }
+    }
+  ]) : {};
 })();
 
 /* ============================================================
-   第 4 章公用：开关码 <-> 空间矢量 / 相电压
+   第 4 章公用：开关码 <-> 空间矢量 / 相电压 / 伏秒平衡
    ============================================================ */
 const SV_SQRT3 = Math.sqrt(3);
-/* U1..U6 的开关码 (A,B,C)：U1=0°, U2=60°, ... U6=300° */
 const SV_SW = [[1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 1, 1], [0, 0, 1], [1, 0, 1]];
 const SV_U0 = [0, 0, 0], SV_U7 = [1, 1, 1];
-/** 开关码 -> 空间矢量 [α, β]（标幺到 Udc；有效矢量幅值 = 2/3） */
+
 function svVec(sw) {
   const [a, b, c] = sw;
   return [(2 * a - b - c) / 3, (b - c) / SV_SQRT3];
 }
-/** 开关码 -> 三相相电压 [va, vb, vc]（标幺，对电机中性点） */
 function svPhase(sw) {
   const [a, b, c] = sw;
   return [(2 * a - b - c) / 3, (2 * b - a - c) / 3, (2 * c - a - b) / 3];
 }
-/** 画正六边形（6 个顶点就是 6 个基本矢量的端点） */
 function drawHex(ctx, cx, cy, R) {
-  ctx.strokeStyle = COL.dim; ctx.lineWidth = 1.4;
+  const P = vPalette();
+  ctx.save();
+  ctx.strokeStyle = P.muted; ctx.lineWidth = 1.4;
   ctx.beginPath();
   for (let i = 0; i <= 6; i++) {
     const a = i * Math.PI / 3;
@@ -785,30 +1498,53 @@ function drawHex(ctx, cx, cy, R) {
     i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
   }
   ctx.stroke();
+  ctx.restore();
 }
-/** 由 uα,uβ 算七段式所需的一切（已用数值方式验证过正确性） */
+
+/** 稳健几何扇区（atan2）+ 原始符号位 code 对照 + 伏秒平衡七段式计算 */
 function svCalc(m, deg) {
-  const th = deg * Math.PI / 180;
-  const mag = m / 2;                                  // 相电压幅值（标幺）；m=1.1547 → 1/√3
+  const degNorm = ((deg % 360) + 360) % 360;
+  const th = degNorm * Math.PI / 180;
+  const mag = m / 2;                                   // 相电压幅值标幺 (m=1.1547 -> 1/√3)
   const ua = mag * Math.cos(th), ub = mag * Math.sin(th);
   const X = SV_SQRT3 * ub;
   const Y = 1.5 * ua + SV_SQRT3 / 2 * ub;
   const Z = -1.5 * ua + SV_SQRT3 / 2 * ub;
+
+  // 原始符号位判据 (用于对比 60° 边界浮点残差陷阱)
   const code = (ub > 0 ? 1 : 0) + (SV_SQRT3 * ua - ub > 0 ? 2 : 0) + (-SV_SQRT3 * ua - ub > 0 ? 4 : 0);
-  const LUT = [0, 2, 6, 1, 4, 3, 5, 0];               // code -> 几何扇区 1..6
-  const s = LUT[code & 7];
-  let t1, t2;                                          // t1 = 小角度那个矢量，t2 = 大角度那个
+  const LUT = [0, 2, 6, 1, 4, 3, 5, 0];
+  const sCode = LUT[code & 7] || 1;
+
+  // 严格几何扇区 (atan2 / 角度模 60°，无 60° 边界错位)
+  const s = Math.min(6, Math.floor(degNorm / 60) + 1);
+
+  let t1Raw, t2Raw;
   switch (s) {
-    case 1: t1 = -Z; t2 = X; break;
-    case 2: t1 = Y; t2 = Z; break;
-    case 3: t1 = X; t2 = -Y; break;
-    case 4: t1 = Z; t2 = -X; break;
-    case 5: t1 = -Y; t2 = -Z; break;
-    default: t1 = -X; t2 = Y; break;                   // s = 6
+    case 1: t1Raw = -Z; t2Raw = X; break;
+    case 2: t1Raw = Y; t2Raw = Z; break;
+    case 3: t1Raw = X; t2Raw = -Y; break;
+    case 4: t1Raw = Z; t2Raw = -X; break;
+    case 5: t1Raw = -Y; t2Raw = -Z; break;
+    default: t1Raw = -X; t2Raw = Y; break;
   }
-  const over = t1 + t2 > 1;                            // 过调制（超出六边形）
-  if (over) { const k = 1 / (t1 + t2); t1 *= k; t2 *= k; }
-  const t0 = (1 - t1 - t2) / 2;                        // 半个零矢量时间
+  t1Raw = Math.max(0, t1Raw);
+  t2Raw = Math.max(0, t2Raw);
+  let t1 = t1Raw, t2 = t2Raw;
+  const over = (t1 + t2) > 1 + 1e-9;
+  if (over) {
+    const k = 1 / (t1 + t2);
+    t1 *= k;
+    t2 *= k;
+  }
+  const t0 = Math.max(0, (1 - t1 - t2) / 2);
+
+  // 限幅后的实际合成矢量
+  const v1 = svVec(SV_SW[s - 1]);
+  const v2 = svVec(SV_SW[s % 6]);
+  const uaOut = t1 * v1[0] + t2 * v2[0];
+  const ubOut = t1 * v1[1] + t2 * v2[1];
+
   let d;
   switch (s) {
     case 1: d = [t1 + t2 + t0, t2 + t0, t0]; break;
@@ -816,105 +1552,182 @@ function svCalc(m, deg) {
     case 3: d = [t0, t1 + t2 + t0, t2 + t0]; break;
     case 4: d = [t0, t1 + t0, t1 + t2 + t0]; break;
     case 5: d = [t2 + t0, t0, t1 + t2 + t0]; break;
-    default: d = [t1 + t2 + t0, t0, t1 + t0]; break;   // s = 6
+    default: d = [t1 + t2 + t0, t0, t1 + t0]; break;
   }
-  /* 七段：U0 → Us → U(s+1) → U7 → U(s+1) → Us → U0 */
   const segDur = [t0 / 2, t1 / 2, t2 / 2, t0, t2 / 2, t1 / 2, t0 / 2];
   const segSw = [SV_U0, SV_SW[s - 1], SV_SW[s % 6], SV_U7, SV_SW[s % 6], SV_SW[s - 1], SV_U0];
-  return { s, code, t1, t2, t0, d, ua, ub, over, segDur, segSw };
+  return { s, sCode, code, t1, t2, t1Raw, t2Raw, t0, d, ua, ub, uaOut, ubOut, over, segDur, segSw };
 }
 
 /* ============================================================
-   图 4-1：PWM 平均电压 —— 整个 SVPWM 的地基
+   图 4-1：PWM 平均电压与电感电流纹波（新增开关频率/滤波电感等级滑块）
    ============================================================ */
 (function pwmBasic() {
   const c = setupCanvas('cv-pwm-basic');
   if (!c) return;
-  const player = makePlayer('btn-pwm-play');
+  const block = document.getElementById('viz-pwm-basic');
+  const controls = block ? block.querySelector('.viz-controls') : null;
   const sDuty = document.getElementById('pwm-duty');
   const sVal = document.getElementById('pwm-duty-val');
   const readout = document.getElementById('pwm-readout');
+
   let phase = 0;
+  let fswKhz = 16;   // 4..40 kHz
+  let indMh = 5.0;   // 1..10 mH
+  const UDC = 24;    // 24V 母线口径
 
-  function draw() {
-    const D = +sDuty.value / 100;
-    sVal.textContent = sDuty.value + '%';
-    const { ctx, w } = c;
-    ctx.clearRect(0, 0, w, c.h);
+  function render() {
+    const D = sDuty ? +sDuty.value / 100 : 0.3;
+    if (sVal && sDuty) sVal.textContent = sDuty.value + '%';
+    const { ctx, w, h } = c;
+    const P = beginCanvasFrame(ctx, w, h, true);
 
-    const xa = 74, xb = w - 14, span = xb - xa;
-    const yHi = 44, yLo = 104;
-    const NP = 4, T = span / NP;
+    const uAvg = D * UDC;
+    // 物理纹波公式：Δi_pp = Udc * D * (1 - D) / (f_sw * L)
+    const diPP = (UDC * D * (1 - D)) / ((fswKhz * 1000) * (indMh * 1e-3));
+    const iAvg = D * 2.0; // 标称等效负载电阻 12Ω → 0..2A
+
+    const xa = 52, xb = w - 134, span = xb - xa;
+    const NP = Math.max(2, Math.round(fswKhz / 4)); // 随开关频率变化的可视周期数
+    const T = span / NP;
     const shift = (phase % 1) * T;
 
-    /* ---------- 上：开关波形 ---------- */
-    label(ctx, '开关波形：要么 Udc，要么 0，没有中间值', xa, 20, COL.dim, 12, 'left');
-    ctx.strokeStyle = COL.grid; ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(xa, yHi); ctx.lineTo(xb, yHi);
-    ctx.moveTo(xa, yLo); ctx.lineTo(xb, yLo);
-    ctx.stroke();
-    label(ctx, 'Udc', xa - 8, yHi, COL.dim, 11, 'right');
-    label(ctx, '0', xa - 8, yLo, COL.dim, 11, 'right');
+    /* ---------- 上：PWM 开关方波 ---------- */
+    const yHi = 30, yLo = 96;
+    Viz.draw.grid(ctx, { x: xa, y: yHi, w: span, h: yLo - yHi }, {
+      palette: P, xSteps: NP, ySteps: 2, subDiv: 1, fill: true, showTicks: false
+    });
+    Viz.text(ctx, '开关电压 u_pwm', xa, 16, { palette: P, color: P.text, size: 11.5, bold: true });
+    Viz.text(ctx, '24V', xa - 6, yHi, { palette: P, color: P.muted, size: 10, mono: true, align: 'right' });
+    Viz.text(ctx, '0V', xa - 6, yLo, { palette: P, color: P.muted, size: 10, mono: true, align: 'right' });
 
-    ctx.strokeStyle = COL.accent; ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    for (let p = 0; p <= NP; p++) {
+    // 方波面积填充 + 轮廓
+    ctx.save();
+    ctx.beginPath(); ctx.rect(xa, yHi - 2, span, yLo - yHi + 4); ctx.clip();
+    ctx.fillStyle = vAlpha(P.accent, 0.16);
+    for (let p = -1; p <= NP + 1; p++) {
       const s = xa + p * T - shift;
       const x1 = Math.max(xa, s), x2 = Math.min(xb, s + D * T);
-      if (x2 <= xa || x1 >= xb) continue;
-      p === 0 ? ctx.moveTo(x1, yLo) : ctx.lineTo(x1, yLo);
-      ctx.lineTo(x1, yHi);
-      ctx.lineTo(x2, yHi);
-      ctx.lineTo(x2, yLo);
-      if (p < NP) ctx.lineTo(Math.min(xb, xa + (p + 1) * T - shift), yLo);
+      if (x2 > x1) ctx.fillRect(x1, yHi, x2 - x1, yLo - yHi);
+    }
+    ctx.strokeStyle = P.accent; ctx.lineWidth = 2;
+    ctx.beginPath();
+    let started = false;
+    for (let p = -1; p <= NP + 1; p++) {
+      const s = xa + p * T - shift;
+      const xOn = s, xOff = s + D * T, xNext = s + T;
+      if (!started) { ctx.moveTo(xOn, yLo); started = true; } else { ctx.lineTo(xOn, yLo); }
+      if (D > 1e-4) {
+        ctx.lineTo(xOn, yHi);
+        ctx.lineTo(xOff, yHi);
+        ctx.lineTo(xOff, yLo);
+      }
+      ctx.lineTo(xNext, yLo);
     }
     ctx.stroke();
 
-    /* 平均值虚线 */
+    // 平均电压虚线
     const yAvg = yLo - D * (yLo - yHi);
-    ctx.strokeStyle = COL.warn; ctx.lineWidth = 1.6; ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = P.warn; ctx.lineWidth = 1.6; ctx.setLineDash([5, 4]);
     ctx.beginPath(); ctx.moveTo(xa, yAvg); ctx.lineTo(xb, yAvg); ctx.stroke();
     ctx.setLineDash([]);
-    label(ctx, '平均 ' + D.toFixed(2) + '·Udc', xb - 2, yAvg - 12, COL.warn, 11.5, 'right');
+    ctx.restore();
 
-    /* ---------- 下：电感电流 ---------- */
-    const ycHi = 162, ycLo = 214;
-    label(ctx, '电感电流：锯齿被「磨平」，只剩平均值', xa, 140, COL.dim, 12, 'left');
-    ctx.strokeStyle = COL.grid; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(xa, ycLo); ctx.lineTo(xb, ycLo); ctx.stroke();
-    const ycAvg = ycLo - D * (ycLo - ycHi);
-    ctx.strokeStyle = COL.warn; ctx.setLineDash([5, 4]);
+    /* ---------- 下：电感电流（真实 Δi 三角纹波） ---------- */
+    const ycHi = 132, ycLo = 212;
+    Viz.draw.grid(ctx, { x: xa, y: ycHi, w: span, h: ycLo - ycHi }, {
+      palette: P, xSteps: NP, ySteps: 2, subDiv: 1, fill: true, showTicks: false
+    });
+    Viz.text(ctx, '电感电流 i_L（高频 / 大电感 → 纹波被磨平）', xa, 118, { palette: P, color: P.text, size: 11.5, bold: true });
+    Viz.text(ctx, '2A', xa - 6, ycHi, { palette: P, color: P.muted, size: 10, mono: true, align: 'right' });
+    Viz.text(ctx, '0A', xa - 6, ycLo, { palette: P, color: P.muted, size: 10, mono: true, align: 'right' });
+
+    const ycAvg = ycLo - (iAvg / 2.2) * (ycLo - ycHi);
+    // 将 Δi_pp 按比例映射到像素（1.0A → 36px，限制在视觉合理区间）
+    const ripPx = Math.min(34, diPP * 38);
+
+    ctx.save();
+    ctx.beginPath(); ctx.rect(xa, ycHi, span, ycLo - ycHi); ctx.clip();
+    ctx.strokeStyle = vAlpha(P.warn, 0.8); ctx.lineWidth = 1.3; ctx.setLineDash([5, 4]);
     ctx.beginPath(); ctx.moveTo(xa, ycAvg); ctx.lineTo(xb, ycAvg); ctx.stroke();
     ctx.setLineDash([]);
-    const rip = 20 * 4 * D * (1 - D);
-    ctx.strokeStyle = COL.beta; ctx.lineWidth = 2;
+
+    ctx.strokeStyle = P.beta; ctx.lineWidth = 2.2;
     ctx.beginPath();
     for (let x = xa; x <= xb; x++) {
       const u = ((((x - xa + shift) / T) % 1) + 1) % 1;
-      let f;
-      if (D < 1e-4) f = 0;
-      else if (u < D) f = -0.5 + u / D;
-      else f = 0.5 - (u - D) / Math.max(1e-6, 1 - D);
-      const y = ycAvg - rip * f;
+      let f = 0;
+      if (D > 1e-4 && D < 1 - 1e-4) {
+        f = u < D ? (-0.5 + u / D) : (0.5 - (u - D) / (1 - D));
+      }
+      const y = ycAvg - ripPx * f;
       x === xa ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
     }
     ctx.stroke();
 
-    readout.textContent = `占空比 ${(D * 100).toFixed(0)}% → 平均电压 ${D.toFixed(2)}·Udc`;
+    // 当纹波明显时标出 Δi 双箭头括号
+    if (ripPx > 5) {
+      const bx = xb - 10;
+      ctx.strokeStyle = P.danger; ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(bx, ycAvg - ripPx * 0.5); ctx.lineTo(bx, ycAvg + ripPx * 0.5);
+      ctx.moveTo(bx - 3, ycAvg - ripPx * 0.5); ctx.lineTo(bx + 3, ycAvg - ripPx * 0.5);
+      ctx.moveTo(bx - 3, ycAvg + ripPx * 0.5); ctx.lineTo(bx + 3, ycAvg + ripPx * 0.5);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    /* ---------- 右侧仪表 HUD ---------- */
+    const ripPct = iAvg > 0.02 ? (diPP / iAvg * 100) : 0;
+    Viz.draw.hud(ctx, w - 124, 24, 114, [
+      { label: '占空比', value: (D * 100).toFixed(0) + '%', color: P.accent },
+      { label: 'U_avg', value: uAvg.toFixed(1) + 'V', color: P.warn },
+      { divider: true },
+      { label: 'f_sw', value: fswKhz + 'kHz', color: P.cyan },
+      { label: '电感 L', value: indMh.toFixed(1) + 'mH', color: P.beta },
+      { divider: true },
+      { label: 'Δi_pp', value: (diPP * 1000).toFixed(0) + 'mA', color: diPP > 0.25 ? P.danger : P.good },
+      { label: '纹波率', value: iAvg > 0.02 ? ripPct.toFixed(1) + '%' : '--', color: ripPct > 20 ? P.warn : P.good }
+    ], { palette: P, title: 'PWM 遥测', rowHeight: 18, padX: 9, padY: 7, fontSize: 10.5 });
+
+    if (readout) {
+      readout.textContent = `D=${(D * 100).toFixed(0)}% → U_avg=${uAvg.toFixed(2)}V  f_sw=${fswKhz}kHz  L=${indMh.toFixed(1)}mH  Δi_pp=${(diPP * 1000).toFixed(0)}mA`;
+    }
   }
-  function tick() {
-    if (player.playing) phase += 0.012;
-    draw(); requestAnimationFrame(tick);
-  }
-  sDuty.addEventListener('input', draw);
-  document.addEventListener('canvas-theme-change', draw);
-  document.addEventListener('canvas-redraw', draw);   // 画布重回视口时 perf.js 广播，补画一帧
-  tick();
+
+  const loop = Viz.createLoop('cv-pwm-basic', {
+    playing: false,
+    playBtn: 'btn-pwm-play',
+    onFrame(dt) {
+      if (dt > 0) phase = (phase + 0.42 * dt) % 1;
+      render();
+    },
+    onReset() {
+      phase = 0; fswKhz = 16; indMh = 5.0;
+      if (sDuty) sDuty.value = '30';
+      if (sliderCtrl.fsw) sliderCtrl.fsw.set(16);
+      if (sliderCtrl.ind) sliderCtrl.ind.set(5.0);
+    }
+  });
+
+  if (sDuty) sDuty.addEventListener('input', () => loop.markDirty());
+  if (controls) addResetButton(controls, () => loop.reset());
+  const sliderCtrl = controls ? addSliderGrid(controls, [
+    {
+      key: 'fsw', label: '开关频率 f_sw', min: 4, max: 40, step: 2, value: 16,
+      format: v => `${v} kHz`,
+      onInput: (v) => { fswKhz = v; loop.markDirty(); }
+    },
+    {
+      key: 'ind', label: '绕组电感 L', min: 1.0, max: 10.0, step: 0.5, value: 5.0,
+      format: v => `${v.toFixed(1)} mH`,
+      onInput: (v) => { indMh = v; loop.markDirty(); }
+    }
+  ]) : {};
 })();
 
 /* ============================================================
-   图 4-2：逆变器只有 8 种状态（可拨开关）
+   图 4-2：逆变器 8 种开关状态（语义色升级 + 星型绕组导通路径 + 浮动中性点柱）
    ============================================================ */
 (function svSwitchPanel() {
   const c = setupCanvas('cv-sv-switch');
@@ -922,126 +1735,200 @@ function svCalc(m, deg) {
   const btns = ['sw-a', 'sw-b', 'sw-c'].map(id => document.getElementById(id));
   const autoBtn = document.getElementById('btn-sw-auto');
   const readout = document.getElementById('sw-readout');
-  const SEQ = [SV_U0].concat(SV_SW, [SV_U7]);     // 000,100,110,010,011,001,101,111
+  const SEQ = [SV_U0].concat(SV_SW, [SV_U7]);
   let sw = [1, 0, 0];
-  let auto = false, idx = 1, acc = 0, last = performance.now();
+  let idx = 1, acc = 0;
 
-  btns.forEach((b, i) => b.addEventListener('click', () => {
-    sw[i] = sw[i] ? 0 : 1;
-    auto = false; autoBtn.classList.remove('active'); autoBtn.textContent = '▶ 轮流切换';
-    draw();
-  }));
-  autoBtn.addEventListener('click', () => {
-    auto = !auto;
-    autoBtn.classList.toggle('active', auto);
-    autoBtn.textContent = auto ? '⏸ 停止' : '▶ 轮流切换';
-    acc = 0;
-  });
+  function render() {
+    const { ctx, w, h } = c;
+    const P = beginCanvasFrame(ctx, w, h, true);
 
-  function draw() {
-    const { ctx } = c;
-    ctx.clearRect(0, 0, c.w, c.h);
     btns.forEach((b, i) => {
+      if (!b) return;
       b.textContent = 'ABC'[i] + ' = ' + sw[i];
       b.classList.toggle('active', !!sw[i]);
     });
 
-    /* ---------- 左：六边形 ---------- */
-    const cx = 112, cy = 130, R = 84, S = R / (2 / 3);
-    drawHex(ctx, cx, cy, R);
-    let curName = null;
     const svNow = svVec(sw);
     const nowMag = Math.hypot(svNow[0], svNow[1]);
-    const nowAng = (Math.atan2(svNow[1], svNow[0]) * 180 / Math.PI + 360) % 360;
+    const nowAng = ((Math.atan2(svNow[1], svNow[0]) * 180 / Math.PI) + 360) % 360;
+    const isZero = sw[0] === sw[1] && sw[1] === sw[2];
+    const ph = svPhase(sw);
+    const vnGnd = (sw[0] + sw[1] + sw[2]) / 3;
+    let curName = isZero ? (sw[0] ? 'U₇' : 'U₀') : '';
+
+    /* ---------- 左：空间矢量六边形 ---------- */
+    const cx = 96, cy = 124, R = 74, S = R / (2 / 3);
+    drawHex(ctx, cx, cy, R);
     for (let i = 0; i < 6; i++) {
       const v = svVec(SV_SW[i]);
       const on = SV_SW[i][0] === sw[0] && SV_SW[i][1] === sw[1] && SV_SW[i][2] === sw[2];
-      arrow(ctx, cx, cy, cx + v[0] * S, cy - v[1] * S, on ? COL.accent : COL.grid, on ? 3.4 : 1.3, on ? 10 : 5);
-      label(ctx, 'U' + (i + 1), cx + v[0] * S * 1.2, cy - v[1] * S * 1.2 - 1, on ? COL.accent : COL.dim, 12);
+      Viz.draw.vector(ctx, cx, cy, cx + v[0] * S, cy - v[1] * S, {
+        palette: P, color: on ? P.accent : P.grid, width: on ? 3.2 : 1.3, head: on ? 9.5 : 5, glow: on
+      });
+      Viz.text(ctx, 'U' + (i + 1), cx + v[0] * S * 1.18, cy - v[1] * S * 1.18, {
+        palette: P, color: on ? P.accent : P.muted, size: 11, bold: on, align: 'center'
+      });
       if (on) curName = 'U' + (i + 1);
     }
-    /* 当前合成矢量的极坐标读数（实时验证表 4-1 的「大小/角度」两列） */
-    label(ctx, `当前矢量 ${nowMag.toFixed(3)} Udc @ ${nowAng.toFixed(0)}°`,
-      cx, cy + 52, COL.warn, 11);
-    const isZero = sw[0] === sw[1] && sw[1] === sw[2];
-    ctx.fillStyle = isZero ? COL.warn : COL.grid;
-    ctx.beginPath(); ctx.arc(cx, cy, isZero ? 7 : 4, 0, TAU); ctx.fill();
-    label(ctx, isZero ? (sw[0] ? 'U₇' : 'U₀') : 'U₀ / U₇', cx, cy + 20, isZero ? COL.warn : COL.dim, 11);
-    if (isZero) curName = sw[0] ? 'U₇' : 'U₀';
-
-    /* ---------- 中：三个桥臂 ---------- */
-    const bx = [240, 292, 344], bw = 38;
-    const yTop = 58, yMid = 104, bus1 = 44, bus2 = 166;
-    ctx.strokeStyle = COL.a; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(bx[0] - 14, bus1); ctx.lineTo(bx[2] + bw + 4, bus1); ctx.stroke();
-    ctx.strokeStyle = COL.dim; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(bx[0] - 14, bus2); ctx.lineTo(bx[2] + bw + 4, bus2); ctx.stroke();
-    label(ctx, '+Udc', bx[0] - 18, bus1, COL.a, 10.5, 'right');
-    label(ctx, 'GND', bx[0] - 18, bus2, COL.dim, 10.5, 'right');
-
-    for (let i = 0; i < 3; i++) {
-      const x = bx[i], on = sw[i];
-      ctx.strokeStyle = COL.dim; ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(x + bw / 2, bus1); ctx.lineTo(x + bw / 2, yTop);
-      ctx.moveTo(x + bw / 2, yTop + 40); ctx.lineTo(x + bw / 2, yMid);
-      ctx.moveTo(x + bw / 2, yMid + 6); ctx.lineTo(x + bw / 2, bus2);
-      ctx.stroke();
-      const drawSw = (y, active) => {
-        ctx.beginPath(); ctx.rect(x, y, bw, 40);
-        if (active) { ctx.fillStyle = COL.accent; ctx.fill(); }
-        ctx.strokeStyle = active ? COL.accent : COL.dim; ctx.lineWidth = 1.6; ctx.stroke();
-        label(ctx, active ? 'ON' : 'off', x + bw / 2, y + 20, active ? '#10241c' : COL.dim, 11);
-      };
-      drawSw(yTop, on);
-      drawSw(yMid + 6, !on);
-      ctx.strokeStyle = COL.accent; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(x + bw, yMid + 3); ctx.lineTo(x + bw + 12, yMid + 3); ctx.stroke();
-      label(ctx, 'ABC'[i], x + bw + 22, yMid + 3, COL.accent, 13);
+    ctx.fillStyle = isZero ? P.warn : P.grid;
+    ctx.beginPath(); ctx.arc(cx, cy, isZero ? 6.5 : 3.5, 0, TAU); ctx.fill();
+    if (isZero) {
+      Viz.text(ctx, curName, cx, cy - 15, { palette: P, color: P.warn, size: 11.5, bold: true, align: 'center' });
     }
-
-    /* ---------- 右：三相电压柱 ---------- */
-    const vx = [438, 484, 530], vw = 26, vy = 124, VS = 78;
-    label(ctx, '三相相电压 / Udc', 484, 28, COL.dim, 12);
-    ctx.strokeStyle = COL.grid; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
-    [2 / 3, 1 / 3, -1 / 3, -2 / 3].forEach(v => {
-      const y = vy - v * VS;
-      ctx.beginPath(); ctx.moveTo(424, y); ctx.lineTo(552, y); ctx.stroke();
-      label(ctx, (v > 0 ? '+' : '') + v.toFixed(2), 418, y - 7, COL.dim, 9.5, 'right');  // 放在网格线上方，避开 A/B/C 相标签
+    Viz.draw.badge(ctx, cx, h - 18, isZero ? `${curName} · 零矢量 (0 Udc)` : `${curName} · ${nowMag.toFixed(3)} Udc @ ${nowAng.toFixed(0)}°`, P.hudBg, {
+      palette: P, textColor: isZero ? P.warn : P.accent, border: P.hudBorder, mono: true, fontSize: 10, radius: 6
     });
-    ctx.setLineDash([]);
-    ctx.strokeStyle = COL.dim; ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.moveTo(424, vy); ctx.lineTo(552, vy); ctx.stroke();
-    const ph = svPhase(sw);
-    const pc = [COL.a, COL.b, COL.c];
-    for (let i = 0; i < 3; i++) {
-      const hh = -ph[i] * VS;
-      const y0 = vy, y1 = vy + hh;
-      ctx.fillStyle = pc[i]; ctx.globalAlpha = 0.85;
-      ctx.fillRect(vx[i], Math.min(y0, y1), vw, Math.abs(hh));
-      ctx.globalAlpha = 1;
-      label(ctx, (ph[i] >= 0 ? '+' : '') + ph[i].toFixed(2), vx[i] + vw / 2,
-        hh >= 0 ? y1 - 9 : y1 + 9, pc[i], 10.5);
-      label(ctx, 'v' + 'abc'[i], vx[i] + vw / 2, vy + 96, COL.dim, 12);
-    }
-    const vnGnd = (sw[0] + sw[1] + sw[2]) / 3;
-    label(ctx, '三相之和恒为 0', 424, vy + 108, COL.dim, 10.5, 'left');
-    label(ctx, `中性点电位 = ${vnGnd.toFixed(2)} Udc`, 424, vy + 124, COL.warn, 10.5, 'left');
 
-    readout.textContent = `(A,B,C)=(${sw.join(',')}) → ${curName}　相电压 (${ph.map(v => (v >= 0 ? '+' : '') + v.toFixed(2)).join(', ')})　中性点 ${vnGnd.toFixed(2)} Udc　合成矢量 ${nowMag.toFixed(3)} Udc @ ${nowAng.toFixed(0)}°`;
-  }
-  function tick(now) {
-    const dt = (now - last) / 1000; last = now;
-    if (auto) {
-      acc += dt;
-      if (acc > 0.85) {
-        acc = 0; idx = (idx + 1) % SEQ.length;
-        sw = SEQ[idx].slice();
+    /* ---------- 中：三相逆变桥 + 星型绕组导通路径 ---------- */
+    const bx = [208, 256, 304], bw = 34;
+    const bus1 = 26, bus2 = 148, yTop = 38, yBot = 96, sh = 36;
+    ctx.strokeStyle = P.a; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.moveTo(bx[0] - 10, bus1); ctx.lineTo(bx[2] + bw + 8, bus1); ctx.stroke();
+    ctx.strokeStyle = P.muted; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.moveTo(bx[0] - 10, bus2); ctx.lineTo(bx[2] + bw + 8, bus2); ctx.stroke();
+    Viz.text(ctx, '+Udc', bx[0] - 13, bus1, { palette: P, color: P.a, size: 9.5, bold: true, align: 'right' });
+    Viz.text(ctx, 'GND', bx[0] - 13, bus2, { palette: P, color: P.muted, size: 9.5, bold: true, align: 'right' });
+
+    const pc = [P.a, P.b, P.c];
+    const midY = (yTop + sh + yBot) / 2;
+
+    for (let i = 0; i < 3; i++) {
+      const x = bx[i], on = sw[i], xm = x + bw / 2;
+      // 桥臂连线（导通路径高亮）
+      ctx.strokeStyle = on ? P.a : P.grid; ctx.lineWidth = on ? 2.2 : 1.2;
+      ctx.beginPath(); ctx.moveTo(xm, bus1); ctx.lineTo(xm, yTop); ctx.stroke();
+      ctx.strokeStyle = !on ? P.c : P.grid; ctx.lineWidth = !on ? 2.2 : 1.2;
+      ctx.beginPath(); ctx.moveTo(xm, yBot + sh); ctx.lineTo(xm, bus2); ctx.stroke();
+      ctx.strokeStyle = P.muted; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(xm, yTop + sh); ctx.lineTo(xm, yBot); ctx.stroke();
+
+      const drawSw = (y, active, col) => {
+        Viz.roundRectPath(ctx, x, y, bw, sh, 5);
+        ctx.fillStyle = active ? col : P.boxFill;
+        ctx.fill();
+        ctx.strokeStyle = active ? col : P.grid; ctx.lineWidth = 1.4; ctx.stroke();
+        Viz.text(ctx, active ? 'ON' : 'off', xm, y + sh / 2, {
+          palette: P, color: active ? vContrast(col) : P.muted, size: 10.5, bold: active, align: 'center'
+        });
+      };
+      drawSw(yTop, on, P.accent);
+      drawSw(yBot, !on, P.accent);
+      Viz.text(ctx, 'ABC'[i], xm, midY, { palette: P, color: pc[i], size: 11.5, bold: true, align: 'center' });
+    }
+
+    // 下方星型绕组 Y 接法 + 导通电流方向箭头
+    const ny = 212, nx = bx[1] + bw / 2;
+    const termY = 174;
+    for (let i = 0; i < 3; i++) {
+      const tx = bx[i] + bw / 2;
+      const curDir = ph[i]; // >0 电流从相端流向中性点 N；<0 从 N 流出
+      const activeFlow = !isZero && Math.abs(curDir) > 0.05;
+      ctx.strokeStyle = activeFlow ? pc[i] : P.grid;
+      ctx.lineWidth = activeFlow ? 2.2 : 1.4;
+      ctx.beginPath(); ctx.moveTo(tx, termY); ctx.lineTo(nx, ny); ctx.stroke();
+      // 端电压标识
+      ctx.fillStyle = sw[i] ? P.a : P.muted;
+      ctx.beginPath(); ctx.arc(tx, termY, 3.8, 0, TAU); ctx.fill();
+      Viz.text(ctx, 'ABC'[i], tx, termY - 11, { palette: P, color: pc[i], size: 10, bold: true, align: 'center' });
+      if (activeFlow) {
+        const mx = (tx + nx) * 0.5, my = (termY + ny) * 0.5;
+        const dirX = curDir > 0 ? (nx - tx) : (tx - nx);
+        const dirY = curDir > 0 ? (ny - termY) : (termY - ny);
+        const ang = Math.atan2(dirY, dirX);
+        arrow(ctx, mx - Math.cos(ang) * 7, my - Math.sin(ang) * 7, mx + Math.cos(ang) * 8, my + Math.sin(ang) * 8, pc[i], 2, 6.5);
       }
     }
-    draw(); requestAnimationFrame(tick);
+    ctx.fillStyle = P.warn;
+    ctx.beginPath(); ctx.arc(nx, ny, 5.5, 0, TAU); ctx.fill();
+    Viz.text(ctx, `中性点 N = ${vnGnd.toFixed(2)} Udc`, nx, ny + 18, {
+      palette: P, color: P.warn, size: 10.5, bold: true, mono: true, align: 'center'
+    });
+
+    /* ---------- 右：三相相电压柱 + 浮动中性点电位柱 ---------- */
+    const rx0 = 386, rx1 = w - 12, vy = 122, VS = 68;
+    Viz.text(ctx, '相电压 & 中性点 / Udc', (rx0 + rx1) * 0.5, 16, {
+      palette: P, color: P.text, size: 11, bold: true, align: 'center'
+    });
+    ctx.strokeStyle = P.grid; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+    [1, 2 / 3, 1 / 3, -1 / 3, -2 / 3].forEach(v => {
+      const y = vy - v * VS;
+      ctx.beginPath(); ctx.moveTo(rx0, y); ctx.lineTo(rx1, y); ctx.stroke();
+      Viz.text(ctx, v === 1 ? '+1.0' : (v > 0 ? '+' : '') + v.toFixed(2), rx0 - 4, y, {
+        palette: P, color: P.muted, size: 9, mono: true, align: 'right'
+      });
+    });
+    ctx.setLineDash([]);
+    ctx.strokeStyle = vAlpha(P.text, 0.45); ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(rx0, vy); ctx.lineTo(rx1, vy); ctx.stroke();
+
+    const colsX = [rx0 + 10, rx0 + 48, rx0 + 86, rx0 + 126];
+    const bwBar = 26;
+    for (let i = 0; i < 3; i++) {
+      const hh = -ph[i] * VS;
+      const yTopB = Math.min(vy, vy + hh);
+      Viz.roundRectPath(ctx, colsX[i], yTopB, bwBar, Math.abs(hh), 3);
+      ctx.fillStyle = vAlpha(pc[i], 0.85); ctx.fill();
+      Viz.text(ctx, Viz.fmt(ph[i], 2, true), colsX[i] + bwBar / 2, hh < 0 ? yTopB - 8 : vy + hh + 9, {
+        palette: P, color: pc[i], size: 9.5, bold: true, mono: true, align: 'center'
+      });
+      Viz.text(ctx, 'v' + 'abc'[i], colsX[i] + bwBar / 2, vy + 76, {
+        palette: P, color: pc[i], size: 11, bold: true, align: 'center'
+      });
+    }
+    // 第 4 柱：中性点对 GND 浮动电位 vn (0 ~ +1 Udc)
+    const vnH = vnGnd * VS;
+    Viz.roundRectPath(ctx, colsX[3], vy - vnH, bwBar, vnH, 3);
+    ctx.fillStyle = vAlpha(P.warn, 0.85); ctx.fill();
+    ctx.strokeStyle = P.warn; ctx.lineWidth = 1.2; ctx.stroke();
+    Viz.text(ctx, vnGnd.toFixed(2), colsX[3] + bwBar / 2, vy - vnH - 9, {
+      palette: P, color: P.warn, size: 9.5, bold: true, mono: true, align: 'center'
+    });
+    Viz.text(ctx, 'vₙ', colsX[3] + bwBar / 2, vy + 76, {
+      palette: P, color: P.warn, size: 11, bold: true, align: 'center'
+    });
+    Viz.text(ctx, 'vₐ+v_b+v_c ≡ 0', (rx0 + rx1) * 0.5, h - 18, {
+      palette: P, color: P.muted, size: 10.5, align: 'center'
+    });
+
+    if (readout) {
+      readout.textContent = `(A,B,C)=(${sw.join(',')}) → ${curName}  相电压(${ph.map(v => Viz.fmt(v, 2, true)).join(', ')})  vₙ=${vnGnd.toFixed(2)} Udc  |U|=${nowMag.toFixed(3)} Udc @ ${nowAng.toFixed(0)}°`;
+    }
   }
-  requestAnimationFrame(tick);
+
+  const loop = Viz.createLoop('cv-sv-switch', {
+    playing: false,
+    onFrame(dt) {
+      if (dt > 0) {
+        acc += dt;
+        if (acc >= 0.85) {
+          acc = 0;
+          idx = (idx + 1) % SEQ.length;
+          sw = SEQ[idx].slice();
+        }
+      }
+      render();
+    }
+  });
+
+  btns.forEach((b, i) => {
+    if (!b) return;
+    b.addEventListener('click', () => {
+      sw[i] = sw[i] ? 0 : 1;
+      loop.setPlaying(false);
+      if (autoBtn) { autoBtn.classList.remove('active'); autoBtn.textContent = '▶ 轮流切换'; }
+      loop.markDirty();
+    });
+  });
+  if (autoBtn) {
+    autoBtn.addEventListener('click', () => {
+      const next = !loop.playing;
+      acc = 0;
+      loop.setPlaying(next);
+      autoBtn.classList.toggle('active', next);
+      autoBtn.textContent = next ? '⏸ 停止' : '▶ 轮流切换';
+    });
+  }
 })();
 
 /* ============================================================
@@ -1056,413 +1943,465 @@ function svCalc(m, deg) {
   const v2 = document.getElementById('vs-t2-val');
   const sweepBtn = document.getElementById('btn-vs-sweep');
   const readout = document.getElementById('vs-readout');
-  let sweeping = false, k = 0.5, dir = 1;
 
-  sweepBtn.addEventListener('click', () => {
-    sweeping = !sweeping;
-    sweepBtn.textContent = sweeping ? '⏸ 停止演示' : '▶ 演示：扫过扇区';
-    sweepBtn.classList.toggle('active', sweeping);
-  });
+  let kSweep = 0.5, dir = 1;
+  const V1 = svVec(SV_SW[0]); // [2/3, 0]
+  const V2 = svVec(SV_SW[1]); // [1/3, 1/√3]
 
-  const V1 = svVec(SV_SW[0]);   // [2/3, 0]
-  const V2 = svVec(SV_SW[1]);   // [1/3, 1/√3]
-
-  function draw() {
-    let t1 = +s1.value / 100, t2 = +s2.value / 100;
-    if (sweeping) {
-      const total = Math.min(1, (+s1.value + +s2.value) / 100) || 0.75;
-      k += 0.007 * dir;
-      if (k >= 1) { k = 1; dir = -1; }
-      if (k <= 0) { k = 0; dir = 1; }
-      t2 = total * k; t1 = total * (1 - k);
-      s1.value = Math.round(t1 * 100); s2.value = Math.round(t2 * 100);
-    }
+  function render() {
+    let t1 = s1 ? +s1.value / 100 : 0.35;
+    let t2 = s2 ? +s2.value / 100 : 0.40;
     let total = t1 + t2;
-    if (total > 1) { t1 /= total; t2 /= total; total = 1; }
+    const clipped = total > 1;
+    if (clipped) { t1 /= total; t2 /= total; total = 1; }
     const t0 = 1 - total;
-    v1.textContent = t1.toFixed(2);
-    v2.textContent = t2.toFixed(2);
+    if (v1) v1.textContent = t1.toFixed(2);
+    if (v2) v2.textContent = t2.toFixed(2);
 
-    const { ctx } = c;
-    ctx.clearRect(0, 0, c.w, c.h);
+    const { ctx, w, h } = c;
+    const P = beginCanvasFrame(ctx, w, h, true);
 
-    /* ---------- 左：矢量图 ---------- */
-    // cx 右移 + 标签系数 1.19→1.12：U4 标签原来被画布左边缘裁掉
-    const cx = 114, cy = 148, R = 86, S = R / (2 / 3);
+    /* ---------- 左：六边形与伏秒合成 ---------- */
+    const cx = 114, cy = 144, R = 86, S = R / (2 / 3);
+    // 扇区 1 柔光高亮
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + R, cy);
+    ctx.lineTo(cx + R * 0.5, cy - R * SV_SQRT3 / 2);
+    ctx.closePath();
+    ctx.fillStyle = vAlpha(P.accent, 0.14);
+    ctx.fill();
+    ctx.restore();
+
     drawHex(ctx, cx, cy, R);
+    // 内切圆虚线
+    ctx.save();
+    ctx.strokeStyle = vAlpha(P.accent, 0.35); ctx.lineWidth = 1.1; ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.arc(cx, cy, R * SV_SQRT3 / 2, 0, TAU); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
     for (let i = 0; i < 6; i++) {
       const v = svVec(SV_SW[i]);
       const hot = (i === 0 || i === 1);
-      arrow(ctx, cx, cy, cx + v[0] * S, cy - v[1] * S, hot ? COL.grid : COL.grid, 1.3, 5);
-      label(ctx, 'U' + (i + 1), cx + v[0] * S * 1.12, cy - v[1] * S * 1.12 - 1, hot ? COL.dim : COL.dim, 11);
+      Viz.draw.vector(ctx, cx, cy, cx + v[0] * S, cy - v[1] * S, {
+        palette: P,
+        color: i === 0 ? P.good : (i === 1 ? P.beta : P.grid),
+        width: hot ? 2.4 : 1.2,
+        head: hot ? 8.5 : 5,
+        glow: false
+      });
+      Viz.text(ctx, 'U' + (i + 1), cx + v[0] * S * 1.13, cy - v[1] * S * 1.13, {
+        palette: P, color: i === 0 ? P.good : (i === 1 ? P.beta : P.muted), size: 11, bold: hot, align: 'center'
+      });
     }
-    // 两个有效矢量画亮一点
-    arrow(ctx, cx, cy, cx + V1[0] * S, cy - V1[1] * S, COL.good, 2.4, 9);
-    arrow(ctx, cx, cy, cx + V2[0] * S, cy - V2[1] * S, COL.beta, 2.4, 9);
 
-    // 分步走：先沿 U1 走 t1，再沿 U2 走 t2
+    // 首尾加权合成路径
     const p1x = cx + V1[0] * S * t1, p1y = cy - V1[1] * S * t1;
     const ax = V1[0] * S * t1 + V2[0] * S * t2;
     const ay = -(V1[1] * S * t1 + V2[1] * S * t2);
     const p2x = cx + ax, p2y = cy + ay;
-    ctx.setLineDash([5, 4]); ctx.lineWidth = 2;
-    ctx.strokeStyle = COL.good;
+
+    ctx.save();
+    ctx.setLineDash([5, 3]); ctx.lineWidth = 2;
+    ctx.strokeStyle = P.good;
     ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(p1x, p1y); ctx.stroke();
-    ctx.strokeStyle = COL.beta;
+    ctx.strokeStyle = P.beta;
     ctx.beginPath(); ctx.moveTo(p1x, p1y); ctx.lineTo(p2x, p2y); ctx.stroke();
     ctx.setLineDash([]);
-    // "不掺零矢量"会到哪
+    ctx.restore();
+
+    // 不掺零矢量极限点（六边形边）
     if (total > 1e-4) {
       const fx = cx + ax / total, fy = cy + ay / total;
-      ctx.strokeStyle = COL.warn; ctx.setLineDash([3, 3]); ctx.lineWidth = 1.4;
+      ctx.save();
+      ctx.strokeStyle = P.warn; ctx.setLineDash([3, 3]); ctx.lineWidth = 1.4;
       ctx.beginPath(); ctx.moveTo(p2x, p2y); ctx.lineTo(fx, fy); ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = COL.warn;
-      ctx.beginPath(); ctx.arc(fx, fy, 3.5, 0, TAU); ctx.fill();
+      ctx.fillStyle = P.warn;
+      ctx.beginPath(); ctx.arc(fx, fy, 4, 0, TAU); ctx.fill();
+      ctx.restore();
     }
-    // 平均矢量
-    arrow(ctx, cx, cy, p2x, p2y, COL.white, 3.4, 12);
-    label(ctx, '白色粗箭头 = 平均矢量', 114, 262, COL.white, 11);
 
-    /* ---------- 右：时间条 ---------- */
-    const x0 = 218, x1 = 545, by = 62, bh = 34;
-    label(ctx, '一个 PWM 周期 Ts 里的时间分配', (x0 + x1) / 2, 34, COL.dim, 12);
-    const segs = [[t1, COL.good, 'T₁'], [t2, COL.beta, 'T₂'], [t0, COL.grid, 'T₀']];
+    Viz.draw.vector(ctx, cx, cy, p2x, p2y, {
+      palette: P, color: P.text, width: 3.3, head: 11, originDot: true
+    });
+    Viz.text(ctx, '粗箭头 = 伏秒平均矢量', cx, h - 18, { palette: P, color: P.text, size: 11, bold: true, align: 'center' });
+
+    /* ---------- 右：时间分配条 + 实时推导 HUD ---------- */
+    const x0 = 224, x1 = w - 16, by = 48, bh = 34;
+    Viz.text(ctx, '一个 PWM 周期 Ts 的时间权重分配', (x0 + x1) * 0.5, 24, {
+      palette: P, color: P.text, size: 12, bold: true, align: 'center'
+    });
+    const segs = [[t1, P.good, 'T₁ (U₁)'], [t2, P.beta, 'T₂ (U₂)'], [t0, P.muted, 'T₀ (零)']];
     let cxr = x0;
-    segs.forEach(([v, col, nm]) => {
-      const wd = v * (x1 - x0);
-      ctx.fillStyle = col; ctx.globalAlpha = 0.9;
-      ctx.fillRect(cxr, by, wd, bh);
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = COL.bg; ctx.lineWidth = 1;
-      ctx.strokeRect(cxr, by, wd, bh);
-      if (wd > 44) label(ctx, nm, cxr + wd / 2, by + bh / 2, '#0d1117', 12);
-      if (wd > 60) label(ctx, v.toFixed(2), cxr + wd / 2, by + bh + 12, col, 11);
+    segs.forEach(([val, col, nm]) => {
+      const wd = val * (x1 - x0);
+      if (wd > 0.5) {
+        ctx.fillStyle = col;
+        ctx.fillRect(cxr, by, wd, bh);
+        ctx.strokeStyle = P.bg; ctx.lineWidth = 1.2;
+        ctx.strokeRect(cxr, by, wd, bh);
+        if (wd > 44) {
+          Viz.text(ctx, nm, cxr + wd / 2, by + bh / 2, { color: vContrast(col), size: 11, bold: true, align: 'center' });
+        }
+        if (wd > 34) {
+          Viz.text(ctx, (val * 100).toFixed(0) + '%', cxr + wd / 2, by + bh + 13, { palette: P, color: col, size: 10.5, mono: true, align: 'center' });
+        }
+      }
       cxr += wd;
     });
-    // 文字推导
-    label(ctx, `平均矢量 = ${t1.toFixed(2)}·U₁ + ${t2.toFixed(2)}·U₂ + ${t0.toFixed(2)}·0`,
-      x0, 132, COL.white, 13, 'left');
+
     const mx = ax / S, my = -ay / S;
-    const mag = Math.hypot(mx, my), ang = Math.atan2(my, mx) * 180 / Math.PI;
-    label(ctx, `　　　　 = 幅值 ${mag.toFixed(3)} Udc，方向 ${((ang % 360) + 360) % 360 | 0}°`,
-      x0, 156, COL.accent, 13, 'left');
-    label(ctx, 'T₁ : T₂ 的比例 → 决定方向（端点落在两矢量连线上）', x0, 190, COL.dim, 11.5, 'left');
-    label(ctx, '零矢量 T₀ 掺多少 → 决定大小（掺得越多，越往原点拉）', x0, 212, COL.dim, 11.5, 'left');
-    label(ctx, '橙点 = 一点零矢量都不掺时能到的最远处（六边形边界）', x0, 234, COL.warn, 11.5, 'left');
-    label(ctx, '两个矢量 + 零矢量 = 覆盖整个三角形扇区', x0, 256, COL.dim, 11.5, 'left');
+    const mag = Math.hypot(mx, my);
+    const ang = ((Math.atan2(my, mx) * 180 / Math.PI) + 360) % 360;
 
-    readout.textContent = `T₁=${t1.toFixed(2)}  T₂=${t2.toFixed(2)}  T₀=${t0.toFixed(2)}  平均矢量 |U|=${mag.toFixed(3)} Udc`;
+    Viz.draw.hud(ctx, x0, 112, x1 - x0, [
+      { label: '合成式', value: `${t1.toFixed(2)}·U₁ + ${t2.toFixed(2)}·U₂ + ${t0.toFixed(2)}·0`, color: P.text },
+      { label: '输出矢量', value: `${mag.toFixed(3)} Udc ∠ ${ang.toFixed(1)}°`, color: P.accent },
+      { divider: true },
+      { label: '方向决定', value: 'T₁ : T₂ 比例 (扇区内偏角)', color: P.good },
+      { label: '幅值决定', value: '零矢量 T₀ 越多 → 越短', color: P.warn }
+    ], { palette: P, rowHeight: 22, padX: 11, padY: 8, fontSize: 11 });
+
+    Viz.text(ctx, clipped ? '⚠ T₁+T₂ 已自动归一化到 1.00 (六边形边界)' : '橙点 = T₀=0 时该方向能到达的最远边界点', x0 + 4, h - 18, {
+      palette: P, color: P.warn, size: 11, align: 'left'
+    });
+
+    if (readout) {
+      readout.textContent = `T₁=${t1.toFixed(2)}  T₂=${t2.toFixed(2)}  T₀=${t0.toFixed(2)}  |U|=${mag.toFixed(3)} Udc ∠${ang.toFixed(0)}°`;
+    }
   }
-  function tick() { draw(); requestAnimationFrame(tick); }
-  [s1, s2].forEach(el => el.addEventListener('input', draw));
-  document.addEventListener('canvas-theme-change', draw);
-  document.addEventListener('canvas-redraw', draw);   // 画布重回视口时 perf.js 广播，补画一帧
-  tick();
+
+  const loop = Viz.createLoop('cv-sv-vsec', {
+    playing: false,
+    onFrame(dt) {
+      if (dt > 0) {
+        const total = Math.min(1, ((s1 ? +s1.value : 35) + (s2 ? +s2.value : 40)) / 100) || 0.75;
+        kSweep += 0.42 * dt * dir;
+        if (kSweep >= 1) { kSweep = 1; dir = -1; }
+        if (kSweep <= 0) { kSweep = 0; dir = 1; }
+        if (s1) s1.value = Math.round(total * (1 - kSweep) * 100);
+        if (s2) s2.value = Math.round(total * kSweep * 100);
+      }
+      render();
+    }
+  });
+
+  if (sweepBtn) {
+    sweepBtn.addEventListener('click', () => {
+      const next = !loop.playing;
+      loop.setPlaying(next);
+      sweepBtn.textContent = next ? '⏸ 停止演示' : '▶ 演示：扫过扇区';
+      sweepBtn.classList.toggle('active', next);
+    });
+  }
+  [s1, s2].forEach(el => { if (el) el.addEventListener('input', () => loop.markDirty()); });
 })();
 
 /* ============================================================
-   图 4-4：七段式时序（六边形 + 时间条 + 三相 PWM 波形）
+   公用：七段式单臂切换检测 & 三角载波绘制（供图 4-3c 与 4-4 共用）
    ============================================================ */
-(function sv7seg() {
-  const c = setupCanvas('cv-sv-7seg');
-  if (!c) return;
-  const player = makePlayer('btn-7seg-play');
-  const sPos = document.getElementById('seg-pos');
-  const sTh = document.getElementById('seg-th');
-  const sMod = document.getElementById('seg-mod');
-  const vPos = document.getElementById('seg-pos-val');
-  const vTh = document.getElementById('seg-th-val');
-  const vMod = document.getElementById('seg-mod-val');
-  const readout = document.getElementById('seg-readout');
-  let pos = 0.30;
+function drawCarrierAndEdges(ctx, x0, x1, yTop, yBot, r, P) {
+  const W = x1 - x0;
+  const mid = (x0 + x1) * 0.5;
+  // 中心对齐三角载波底线 (0 → 1 → 0)
+  ctx.save();
+  ctx.strokeStyle = vAlpha(P.cyan, 0.42);
+  ctx.lineWidth = 1.3;
+  ctx.setLineDash([4, 3]);
+  ctx.beginPath();
+  ctx.moveTo(x0, yBot);
+  ctx.lineTo(mid, yTop);
+  ctx.lineTo(x1, yBot);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
 
-  function draw() {
-    const m = +sMod.value / 100;
-    const deg = +sTh.value;
-    vMod.textContent = m.toFixed(2);
-    vTh.textContent = deg + '°';
-    vPos.textContent = pos.toFixed(2);
-    const r = svCalc(m, deg);
-
-    const { ctx } = c;
-    ctx.clearRect(0, 0, c.w, c.h);
-
-    /* ---------- 上左：六边形 ---------- */
-    const cx = 100, cy = 100, R = 60, S = R / (2 / 3);
-    drawHex(ctx, cx, cy, R);
-    for (let i = 0; i < 6; i++) {
-      const v = svVec(SV_SW[i]);
-      arrow(ctx, cx, cy, cx + v[0] * S, cy - v[1] * S, COL.grid, 1.3, 5);
-      label(ctx, 'U' + (i + 1), cx + v[0] * S * 1.2, cy - v[1] * S * 1.2 - 1,
-        (i === r.s - 1 || i === r.s % 6) ? COL.accent : COL.dim, 11);
-    }
-    // 当前段
-    let acc = 0, cur = 0;
-    for (let i = 0; i < 7; i++) {
-      if (pos < acc + r.segDur[i] || i === 6) { cur = i; break; }
-      acc += r.segDur[i];
-    }
-    const segCol = [COL.dim, COL.good, COL.beta, COL.warn, COL.beta, COL.good, COL.dim];
-    const cvv = svVec(r.segSw[cur]);
-    if (cur === 0 || cur === 3) {
-      ctx.fillStyle = segCol[cur];
-      ctx.beginPath(); ctx.arc(cx, cy, 6, 0, TAU); ctx.fill();
-      label(ctx, cur === 3 ? 'U₇' : 'U₀', cx + 14, cy - 12, segCol[cur], 12, 'left');
-    } else {
-      arrow(ctx, cx, cy, cx + cvv[0] * S, cy - cvv[1] * S, segCol[cur], 3.2, 10);
-    }
-    arrow(ctx, cx, cy, cx + r.ua * S, cy - r.ub * S, COL.white, 3, 11);
-    label(ctx, `扇区 ${r.s}`, cx, 26, COL.accent, 12);
-
-    /* ---------- 上右：七段时间条 ---------- */
-    const x0 = 190, x1 = 545, by = 48, bh = 38;
-    label(ctx, '一个 PWM 周期分成 7 段（左右对称）', (x0 + x1) / 2, 28, COL.dim, 12);
-    let cxr = x0;
-    for (let i = 0; i < 7; i++) {
-      const wd = r.segDur[i] * (x1 - x0);
-      ctx.fillStyle = segCol[i]; ctx.globalAlpha = cur === i ? 1 : 0.5;
-      ctx.fillRect(cxr, by, wd, bh);
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = COL.bg; ctx.lineWidth = 1;
-      ctx.strokeRect(cxr, by, wd, bh);
-      if (wd > 30) label(ctx, r.segSw[i].join(''), cxr + wd / 2, by + bh / 2, '#0d1117', 11);
-      cxr += wd;
-    }
-    const sx = x0 + pos * (x1 - x0);
-    ctx.strokeStyle = COL.warn; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(sx, by - 6); ctx.lineTo(sx, by + bh + 6); ctx.stroke();
-    const curName = cur === 0 ? 'U₀' : cur === 3 ? 'U₇' : 'U' + ((cur === 1 || cur === 5) ? r.s : (r.s % 6) + 1);
-    label(ctx, `当前：${curName} (${r.segSw[cur].join('')})`, x0, 112, segCol[cur], 13, 'left');
-    label(ctx, `T₁=${r.t1.toFixed(3)}  T₂=${r.t2.toFixed(3)}  T₀=${(2 * r.t0).toFixed(3)}`, x0, 136, COL.dim, 12, 'left');
-    label(ctx, `占空比  D=(${r.d.map(v => v.toFixed(3)).join(', ')})`, x0, 160, COL.dim, 12, 'left');
-
-    /* ---------- 下：三相 PWM 波形 ---------- */
-    label(ctx, '三相 PWM 波形（白色箭头 = 平均矢量）：中心对齐 → 每相一周期只开关两次', 70, 190, COL.dim, 12, 'left');
-    const xL = 70, xR = 545, mid = (xL + xR) / 2, W = xR - xL;
-    const yT = [214, 262, 310], yB = [246, 294, 342];
-    const pc = [COL.a, COL.b, COL.c];
+  // 检测 6 个相邻段边界上的单臂翻转相
+  const flips = [];
+  let acc = 0;
+  for (let i = 0; i < 6; i++) {
+    acc += r.segDur[i];
+    const sw0 = r.segSw[i], sw1 = r.segSw[i + 1];
     for (let ph = 0; ph < 3; ph++) {
-      const d = r.d[ph], hw = d * W / 2;
-      ctx.strokeStyle = COL.grid; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(xL, yB[ph]); ctx.lineTo(xR, yB[ph]); ctx.stroke();
-      ctx.fillStyle = pc[ph]; ctx.globalAlpha = 0.14;
-      ctx.fillRect(mid - hw, yT[ph], 2 * hw, yB[ph] - yT[ph]);
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = pc[ph]; ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(xL, yB[ph]);
-      ctx.lineTo(mid - hw, yB[ph]);
-      ctx.lineTo(mid - hw, yT[ph]);
-      ctx.lineTo(mid + hw, yT[ph]);
-      ctx.lineTo(mid + hw, yB[ph]);
-      ctx.lineTo(xR, yB[ph]);
-      ctx.stroke();
-      label(ctx, 'ABC'[ph], 52, (yT[ph] + yB[ph]) / 2, pc[ph], 14, 'left');
-      label(ctx, 'D=' + d.toFixed(3), xR - 2, yT[ph] - 9, COL.dim, 11, 'right');
+      if (sw0[ph] !== sw1[ph]) {
+        flips.push({ t: acc, ph, rising: sw1[ph] === 1 });
+      }
     }
-    const wx = xL + pos * W;
-    ctx.strokeStyle = COL.warn; ctx.lineWidth = 1.6;
-    ctx.beginPath(); ctx.moveTo(wx, 198); ctx.lineTo(wx, 350); ctx.stroke();
-    label(ctx, '← 一个 PWM 周期 Ts →', mid, 362, COL.dim, 11);
-
-    readout.textContent = `θ=${deg}°  扇区 ${r.s}${r.over ? '（过调制已限幅）' : ''}  当前 ${curName}(${r.segSw[cur].join('')})  T₁=${r.t1.toFixed(2)} T₂=${r.t2.toFixed(2)} T₀=${(2 * r.t0).toFixed(2)}`;
   }
-  function tick() {
-    if (player.playing) {
-      pos = (pos + 0.004) % 1;
-      sPos.value = Math.round(pos * 1000);
-    } else {
-      pos = +sPos.value / 1000;
-    }
-    draw(); requestAnimationFrame(tick);
-  }
-  sPos.addEventListener('input', () => { pos = +sPos.value / 1000; draw(); });
-  [sTh, sMod].forEach(el => el.addEventListener('input', draw));
-  document.addEventListener('canvas-theme-change', draw);
-  document.addEventListener('canvas-redraw', draw);   // 画布重回视口时 perf.js 广播，补画一帧
-  tick();
-})();
+  return flips;
+}
 
 /* ============================================================
-   图 4-3b：扇区法全景（六边形扇区 + 作用时间 + 两套编号对照）
+   图 4-3b：扇区法全景（修复符号位扇区 t1/t2 脱节 Bug + 60° 边界陷阱预设）
    ============================================================ */
 (function sectorPanel() {
   const c = setupCanvas('cv-sector');
   if (!c) return;
   const { ctx, w, h } = c;
-  const player = makePlayer('btn-sec-play');
+  const block = document.getElementById('viz-sector');
+  const controls = block ? block.querySelector('.viz-controls') : null;
   const sTh = document.getElementById('sec-th');
   const sMod = document.getElementById('sec-mod');
   const vTh = document.getElementById('sec-th-val');
   const vMod = document.getElementById('sec-mod-val');
   const readout = document.getElementById('sec-readout');
   const segBox = document.getElementById('seg-sector-mode');
-  let mode = 'geo', theta = 37;
 
-  segBox.addEventListener('click', e => {
-    const b = e.target.closest('button'); if (!b) return;
-    mode = b.dataset.val;
-    segBox.querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
-    draw();
-  });
-  sTh.addEventListener('input', () => { theta = +sTh.value; vTh.textContent = theta + '°'; draw(); });
-  sMod.addEventListener('input', () => { vMod.textContent = (+sMod.value / 100).toFixed(2); draw(); });
+  // 扩展调制度上限以演示过调制
+  if (sMod) sMod.max = '125';
 
-  /* 符号位扇区（模拟原版 code 直接映射），用于对照演示 */
-  function sectFromCode(code) {
-    const M = { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6 };
-    return M[code] || 1;
-  }
+  let mode = 'geo'; // geo | code
+  let theta = 37;
+  let trapCycleIdx = 0;
+  const TRAP_ANGLES = [0, 60, 120, 240];
+  const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI'];
+  // 几何扇区 1..6 对应的符号位 code 值
+  const GEO_TO_CODE = [0, 3, 1, 5, 4, 6, 2];
 
-  function draw() {
-    const m = +sMod.value / 100;
-    vTh.textContent = theta + '°';
-    vMod.textContent = m.toFixed(2);
-    const r = svCalc(m, theta);
-    const secN = mode === 'geo' ? r.s : sectFromCode(r.code);
-    const vk = secN, vk1 = (secN % 6) + 1;
-    const R6 = ['', 'I', 'II', 'III', 'IV', 'V', 'VI'];
+  function render() {
+    const m = sMod ? +sMod.value / 100 : 0.80;
+    const deg = ((theta % 360) + 360) % 360;
+    if (vTh) vTh.textContent = deg.toFixed(0) + '°';
+    if (vMod) vMod.textContent = m.toFixed(2);
 
-    ctx.clearRect(0, 0, w, h);
+    const r = svCalc(m, deg);
+    // 关键修复：物理合成矢量永远使用真实相邻基本矢量 U_s 与 U_{s+1}，保证 t1/t2 路径严丝合缝落在 Uref 上！
+    const vk = r.s, vk1 = (r.s % 6) + 1;
+    const isBoundaryTrap = (Math.abs(deg % 60) < 0.05 || Math.abs((deg % 60) - 60) < 0.05) && (r.sCode !== r.s);
 
-    /* ---------- 左：六边形 + 扇形 ---------- */
-    const cx = 185, cy = 172, R = 118, S = R / (2 / 3);
+    const P = beginCanvasFrame(ctx, w, h, true);
+
+    /* ---------- 左：六边形 + 双编号对照 + 精确伏秒路径 ---------- */
+    const cx = 192, cy = 168, R = 114, S = R / (2 / 3);
     for (let i = 1; i <= 6; i++) {
       const a0 = (i - 1) * Math.PI / 3, a1 = i * Math.PI / 3;
-      ctx.beginPath(); ctx.moveTo(cx, cy);
-      for (let k = 0; k <= 20; k++) {
-        const a = a0 + (a1 - a0) * k / 20;
-        ctx.lineTo(cx + Math.cos(a) * R, cy - Math.sin(a) * R);
-      }
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(a0) * R, cy - Math.sin(a0) * R);
+      ctx.lineTo(cx + Math.cos(a1) * R, cy - Math.sin(a1) * R);
       ctx.closePath();
-      ctx.fillStyle = i === secN ? 'rgba(77,208,166,0.14)' : COL.faint;
+      const active = (i === r.s);
+      ctx.fillStyle = active ? vAlpha(P.accent, 0.16) : vAlpha(P.muted, 0.04);
       ctx.fill();
+
+      // 扇区编号标注（区分几何扇区 vs 符号位扇区编号）
+      const midA = (a0 + a1) * 0.5;
+      const lr = R * 0.62;
+      const lbl = mode === 'geo' ? `S${i}` : `code=${GEO_TO_CODE[i]} (${ROMAN[GEO_TO_CODE[i]]})`;
+      Viz.text(ctx, lbl, cx + Math.cos(midA) * lr, cy - Math.sin(midA) * lr, {
+        palette: P, color: active ? P.accent : P.muted, size: mode === 'geo' ? 11.5 : 9.5, bold: active, align: 'center'
+      });
     }
-    ctx.strokeStyle = COL.dim; ctx.lineWidth = 1.4; ctx.beginPath();
-    for (let i = 0; i <= 6; i++) {
-      const a = i * Math.PI / 3, x = cx + Math.cos(a) * R, y = cy - Math.sin(a) * R;
-      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
-    }
-    ctx.stroke();
-    /* 内切圆 + 外接圆 */
+
+    drawHex(ctx, cx, cy, R);
+
+    // 内切圆 + 外接圆
     const Rlin = R * Math.cos(Math.PI / 6);
-    ctx.setLineDash([4, 4]); ctx.strokeStyle = COL.grid; ctx.lineWidth = 1.2;
+    ctx.save();
+    ctx.setLineDash([4, 4]); ctx.lineWidth = 1.2;
+    ctx.strokeStyle = vAlpha(P.accent, 0.55);
     ctx.beginPath(); ctx.arc(cx, cy, Rlin, 0, TAU); ctx.stroke();
-    ctx.strokeStyle = 'rgba(231,76,60,0.5)';
+    ctx.strokeStyle = vAlpha(P.danger, 0.52);
     ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.stroke();
     ctx.setLineDash([]);
-    /* 6 个基本矢量 */
+    ctx.restore();
+
+    // αβ 十字轴
+    ctx.strokeStyle = P.grid; ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx - R - 18, cy); ctx.lineTo(cx + R + 22, cy);
+    ctx.moveTo(cx, cy - R - 18); ctx.lineTo(cx, cy + R + 22);
+    ctx.stroke();
+    Viz.text(ctx, 'α', cx + R + 30, cy, { palette: P, color: P.alpha, size: 11.5, bold: true, align: 'center' });
+    Viz.text(ctx, 'β', cx, cy - R - 26, { palette: P, color: P.beta, size: 11.5, bold: true, align: 'center' });
+
+    // 6 个基本矢量
     for (let i = 0; i < 6; i++) {
       const v = svVec(SV_SW[i]);
       const hot = (i + 1 === vk || i + 1 === vk1);
-      arrow(ctx, cx, cy, cx + v[0] * S, cy - v[1] * S, hot ? COL.good : COL.grid, hot ? 2.6 : 1.3, hot ? 9 : 5);
-      label(ctx, 'U' + (i + 1), cx + v[0] * S * 1.13, cy - v[1] * S * 1.13, hot ? COL.good : COL.dim, 11.5);
+      Viz.draw.vector(ctx, cx, cy, cx + v[0] * S, cy - v[1] * S, {
+        palette: P,
+        color: i + 1 === vk ? P.good : (i + 1 === vk1 ? P.beta : P.grid),
+        width: hot ? 2.6 : 1.2,
+        head: hot ? 8.5 : 5,
+        glow: false
+      });
+      Viz.text(ctx, 'U' + (i + 1), cx + v[0] * S * 1.13, cy - v[1] * S * 1.13, {
+        palette: P, color: hot ? P.text : P.muted, size: 11, bold: hot, align: 'center'
+      });
     }
-    /* 加权路径 */
+
+    // 精确加权合成虚线（严格与 Uref / 限幅输出重合）
     const V1 = svVec(SV_SW[vk - 1]), V2 = svVec(SV_SW[vk1 - 1]);
     const p1x = cx + V1[0] * S * r.t1, p1y = cy - V1[1] * S * r.t1;
     const p2x = p1x + V2[0] * S * r.t2, p2y = p1y - V2[1] * S * r.t2;
-    ctx.setLineDash([5, 4]); ctx.lineWidth = 1.6;
-    ctx.strokeStyle = COL.good;
+    ctx.save();
+    ctx.setLineDash([5, 3]); ctx.lineWidth = 1.9;
+    ctx.strokeStyle = P.good;
     ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(p1x, p1y); ctx.stroke();
-    ctx.strokeStyle = COL.beta;
+    ctx.strokeStyle = P.beta;
     ctx.beginPath(); ctx.moveTo(p1x, p1y); ctx.lineTo(p2x, p2y); ctx.stroke();
     ctx.setLineDash([]);
-    /* 目标矢量 */
-    arrow(ctx, cx, cy, cx + r.ua * S, cy - r.ub * S, r.over ? COL.warn : COL.white, 3.2, 11);
-    label(ctx, r.over ? 'Uref（过调制·已限幅）' : 'Uref',
-      cx + r.ua * S * 1.05, cy - r.ub * S * 1.05 - 13, r.over ? COL.warn : COL.white, 12);
-    /* 角度弧 */
-    ctx.strokeStyle = COL.warn; ctx.lineWidth = 1.1;
-    ctx.beginPath(); ctx.arc(cx, cy, 30, 0, -theta * Math.PI / 180, true); ctx.stroke();
-    label(ctx, theta.toFixed(0) + '°',
-      cx + 42 * Math.cos(theta * Math.PI / 360), cy - 42 * Math.sin(theta * Math.PI / 360) - 10, COL.warn, 11);
-    /* αβ 轴 */
-    ctx.strokeStyle = COL.grid; ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.moveTo(cx - R - 22, cy); ctx.lineTo(cx + R + 30, cy);
-    ctx.moveTo(cx, cy - R - 22); ctx.lineTo(cx, cy + R + 34); ctx.stroke();
-    label(ctx, 'α', cx + R + 36, cy + 2, COL.dim, 12);
-    label(ctx, 'β', cx, cy - R - 30, COL.dim, 12);
-    /* 圆标注（带引线，避免压住矢量） */
-    ctx.strokeStyle = '#3a4658'; ctx.lineWidth = 1; ctx.setLineDash([2, 3]);
-    ctx.beginPath();
-    ctx.moveTo(cx + Rlin * Math.cos(20 * Math.PI / 180), cy - Rlin * Math.sin(20 * Math.PI / 180));
-    ctx.lineTo(cx + Rlin * Math.cos(20 * Math.PI / 180) + 22, cy - Rlin * Math.sin(20 * Math.PI / 180) - 26);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(cx + R * Math.cos(152 * Math.PI / 180), cy - R * Math.sin(152 * Math.PI / 180));
-    ctx.lineTo(cx + R * Math.cos(152 * Math.PI / 180) - 8, cy - R * Math.sin(152 * Math.PI / 180) - 16);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    label(ctx, '内切圆 Udc/√3（m=1）', cx + Rlin * Math.cos(20 * Math.PI / 180) + 26,
-      cy - Rlin * Math.sin(20 * Math.PI / 180) - 30, COL.dim, 10.5, 'left');
-    label(ctx, '外接圆 2Udc/3（方波）', cx + R * Math.cos(152 * Math.PI / 180),
-      cy - R * Math.sin(152 * Math.PI / 180) - 22, 'rgba(231,76,60,.9)', 10.5);
+    ctx.restore();
 
-    /* ---------- 右：时间轴 ---------- */
-    const x0 = 430, x1 = 915, by = 76, bh = 42;
-    label(ctx, '一个 PWM 周期 Ts 的时间分配', (x0 + x1) / 2, 44, COL.dim, 12.5);
-    const cols = [COL.dim, COL.good, COL.beta, COL.warn, COL.beta, COL.good, COL.dim];
+    // 目标指令矢量（过调制时画虚线指令 + 实线限幅输出）
+    if (r.over) {
+      Viz.draw.vector(ctx, cx, cy, cx + r.ua * S, cy - r.ub * S, {
+        palette: P, color: P.danger, width: 2.2, head: 8.5, dash: [4, 3], glow: false
+      });
+      Viz.draw.vector(ctx, cx, cy, p2x, p2y, {
+        palette: P, color: P.warn, width: 3.2, head: 10.5, originDot: true, label: 'U_clip', labelBg: true, labelOffset: 14
+      });
+    } else {
+      Viz.draw.vector(ctx, cx, cy, cx + r.ua * S, cy - r.ub * S, {
+        palette: P, color: P.text, width: 3.2, head: 10.5, originDot: true, label: 'U_ref', labelBg: true, labelOffset: 14
+      });
+    }
+
+    // 角度弧
+    if (deg > 2) {
+      Viz.draw.arcAngle(ctx, cx, cy, 30, 0, deg * Math.PI / 180, {
+        palette: P, math: true, raw: true, color: P.warn, width: 1.5, fillAlpha: 0.12,
+        label: deg.toFixed(0) + '°', labelRadius: 43, labelSize: 10, mono: true
+      });
+    }
+
+    Viz.text(ctx, '内切圆 Udc/√3', 14, h - 26, { palette: P, color: P.accent, size: 10 });
+    Viz.text(ctx, '外接圆 2Udc/3', 14, h - 12, { palette: P, color: P.danger, size: 10 });
+
+    /* ---------- 右：七段式时间轴 + 三相开关条带 ---------- */
+    const x0 = 420, x1 = w - 20, by = 68, bh = 42;
+    Viz.text(ctx, '一个 PWM 周期 Ts 的七段式时间分配', (x0 + x1) * 0.5, 22, {
+      palette: P, color: P.text, size: 12.5, bold: true, align: 'center'
+    });
+    const cols = [P.muted, P.good, P.beta, P.warn, P.beta, P.good, P.muted];
     const names = ['U₀', 'U' + vk, 'U' + vk1, 'U₇', 'U' + vk1, 'U' + vk, 'U₀'];
     let cur = x0;
+    const segCum = []; let acc = 0;
     for (let i = 0; i < 7; i++) {
+      segCum.push(acc);
+      acc += r.segDur[i];
       const wd = r.segDur[i] * (x1 - x0);
-      ctx.fillStyle = cols[i]; ctx.globalAlpha = 0.9;
-      ctx.fillRect(cur, by, wd, bh); ctx.globalAlpha = 1;
-      ctx.strokeStyle = COL.bg; ctx.lineWidth = 1; ctx.strokeRect(cur, by, wd, bh);
-      if (wd > 30) label(ctx, names[i], cur + wd / 2, by + bh / 2, '#0d1117', 12.5);
+      if (wd > 0.5) {
+        ctx.fillStyle = cols[i];
+        ctx.fillRect(cur, by, wd, bh);
+        ctx.strokeStyle = P.bg; ctx.lineWidth = 1.1; ctx.strokeRect(cur, by, wd, bh);
+        if (wd > 28) {
+          Viz.text(ctx, names[i], cur + wd / 2, by + bh / 2, { color: vContrast(cols[i]), size: 11.5, bold: true, align: 'center' });
+        }
+      }
       cur += wd;
     }
-    const segCum = []; let acc = 0;
-    for (let i = 0; i < 7; i++) { segCum.push(acc); acc += r.segDur[i]; }
-    label(ctx, 'T1/2', x0 + (x1 - x0) * (segCum[1] + r.segDur[1] / 2), by + bh + 15, COL.good, 11);
-    label(ctx, 'T2/2', x0 + (x1 - x0) * (segCum[2] + r.segDur[2] / 2), by + bh + 15, COL.beta, 11);
-    label(ctx, 'T0/2', x0 + (x1 - x0) * (segCum[3] + r.segDur[3] / 2), by + bh + 15, COL.warn, 11);
-    label(ctx, 't1 = T1/Ts = ' + r.t1.toFixed(3), x0, by - 18, COL.good, 12.5, 'left');
-    label(ctx, 't2 = T2/Ts = ' + r.t2.toFixed(3), x0 + 186, by - 18, COL.beta, 12.5, 'left');
-    label(ctx, 't0 = T0/(2Ts) = ' + r.t0.toFixed(3), x0 + 372, by - 18, COL.warn, 12.5, 'left');
 
-    /* 三相开关条带 */
-    const py = 200, PH = 17;
-    label(ctx, '三相上管通断（1=上管通）', x0, py - 20, COL.dim, 12, 'left');
+    Viz.text(ctx, `t₁ = ${r.t1.toFixed(3)}`, x0, by - 16, { palette: P, color: P.good, size: 11.5, bold: true, mono: true });
+    Viz.text(ctx, `t₂ = ${r.t2.toFixed(3)}`, x0 + 145, by - 16, { palette: P, color: P.beta, size: 11.5, bold: true, mono: true });
+    Viz.text(ctx, `t₀ = ${r.t0.toFixed(3)}`, x0 + 290, by - 16, { palette: P, color: P.warn, size: 11.5, bold: true, mono: true });
+    Viz.text(ctx, `code=${r.code} (${ROMAN[r.code] || '—'})`, x1, by - 16, {
+      palette: P, color: mode === 'code' ? P.purple : P.muted, size: 11.5, bold: true, mono: true, align: 'right'
+    });
+
+    // 60° 边界陷阱提示徽章
+    if (isBoundaryTrap) {
+      Viz.draw.badge(ctx, (x0 + x1) * 0.5, by + bh + 18,
+        `⚠ 60° 边界陷阱：atan2 → 扇区 ${r.s}，但裸符号位 >0 判出 code=${r.code} → 误判为扇区 ${r.sCode}！`,
+        P.danger, { palette: P, fontSize: 10.5, radius: 6 });
+    } else {
+      Viz.text(ctx, 'T₁/2', x0 + (x1 - x0) * (segCum[1] + r.segDur[1] / 2), by + bh + 15, { palette: P, color: P.good, size: 10.5, align: 'center' });
+      Viz.text(ctx, 'T₂/2', x0 + (x1 - x0) * (segCum[2] + r.segDur[2] / 2), by + bh + 15, { palette: P, color: P.beta, size: 10.5, align: 'center' });
+      Viz.text(ctx, 'T₀/2', x0 + (x1 - x0) * (segCum[3] + r.segDur[3] / 2), by + bh + 15, { palette: P, color: P.warn, size: 10.5, align: 'center' });
+    }
+
+    /* 三相开关条带 + 中心对齐三角载波 */
+    const py = 186, PH = 20, gap = 10;
+    Viz.text(ctx, '三相上管通断（虚线 = 中心对齐三角载波）', x0, py - 18, { palette: P, color: P.muted, size: 11.5 });
+    const pc = [P.a, P.b, P.c];
     for (let p = 0; p < 3; p++) {
-      const col = [COL.a, COL.b, COL.c][p];
-      label(ctx, 'ABC'[p], x0 - 14, py + p * (PH + 9) + PH / 2, col, 12.5);
+      const yRow = py + p * (PH + gap);
+      Viz.text(ctx, 'ABC'[p], x0 - 16, yRow + PH / 2, { palette: P, color: pc[p], size: 12, bold: true, align: 'center' });
       for (let i = 0; i < 7; i++) {
         const on = r.segSw[i][p];
         const wd = r.segDur[i] * (x1 - x0), x = x0 + segCum[i] * (x1 - x0);
-        ctx.fillStyle = on ? col : COL.boxFill;
-        ctx.globalAlpha = on ? 0.9 : 1;
-        ctx.fillRect(x, py + p * (PH + 9), wd, PH);
-        ctx.globalAlpha = 1;
-        ctx.strokeStyle = COL.grid; ctx.lineWidth = 0.8;
-        ctx.strokeRect(x, py + p * (PH + 9), wd, PH);
+        ctx.fillStyle = on ? vAlpha(pc[p], 0.88) : P.boxFill;
+        ctx.fillRect(x, yRow, wd, PH);
+        ctx.strokeStyle = P.grid; ctx.lineWidth = 0.8; ctx.strokeRect(x, yRow, wd, PH);
       }
+      Viz.text(ctx, `D=${r.d[p].toFixed(2)}`, x1 - 4, yRow + PH / 2, {
+        palette: P, color: P.text, size: 10, mono: true, align: 'right'
+      });
     }
+    drawCarrierAndEdges(ctx, x0, x1, py, py + 3 * PH + 2 * gap, r, P);
 
-    readout.textContent = `code=${r.code}　${mode === 'geo' ? '几何扇区 ' + secN : '符号位扇区 ' + R6[secN]}`
-      + `　合成用 U${vk} & U${vk1}　T1=${r.t1.toFixed(3)} T2=${r.t2.toFixed(3)} T0=${(r.t0 * 2).toFixed(3)}`
-      + (r.over ? '　⚠ 过调制（已限幅）' : '');
+    if (readout) {
+      readout.textContent = `θ=${deg.toFixed(0)}°  几何扇区 ${r.s} / 符号位 code=${r.code}(${ROMAN[r.code] || '?'})  合成 U${vk}&U${vk1}  t₁=${r.t1.toFixed(3)} t₂=${r.t2.toFixed(3)} t₀=${r.t0.toFixed(3)}`
+        + (isBoundaryTrap ? `  ⚠ 60° 边界裸 >0 误判为 S${r.sCode}` : '')
+        + (r.over ? '  ⚠ 过调制限幅' : '');
+    }
   }
-  function tick() {
-    if (player.playing) { theta = (theta + 0.45) % 360; if (sTh) sTh.value = Math.round(theta); draw(); }
-    requestAnimationFrame(tick);
+
+  const loop = Viz.createLoop('cv-sector', {
+    playing: false,
+    playBtn: 'btn-sec-play',
+    onFrame(dt) {
+      if (dt > 0) {
+        theta = (theta + 28 * dt) % 360;
+        if (sTh) sTh.value = Math.round(theta);
+      }
+      render();
+    },
+    onReset() {
+      theta = 37; mode = 'geo';
+      if (sTh) sTh.value = '37';
+      if (sMod) sMod.value = '80';
+      if (segBox) segBox.querySelectorAll('button').forEach(x => x.classList.toggle('active', x.dataset.val === 'geo'));
+      if (presetCtrl) presetCtrl.setActive('std');
+    }
+  });
+
+  if (segBox) {
+    segBox.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      mode = b.dataset.val;
+      segBox.querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
+      loop.markDirty();
+    });
   }
-  document.addEventListener('canvas-theme-change', draw);
-  document.addEventListener('canvas-redraw', draw);   // 画布重回视口时 perf.js 广播，补画一帧
-  draw();
-  requestAnimationFrame(tick);
+  if (sTh) sTh.addEventListener('input', () => { theta = +sTh.value; if (presetCtrl) presetCtrl.clearActive(); loop.markDirty(); });
+  if (sMod) sMod.addEventListener('input', () => { if (presetCtrl) presetCtrl.clearActive(); loop.markDirty(); });
+
+  if (controls) addResetButton(controls, () => loop.reset());
+  const presetCtrl = controls ? addPresetBar(controls, '快速跳转', [
+    { key: 'std', label: '37° 扇区 1 常规' },
+    { key: 'trap', label: '⚠ 60° 边界陷阱 (切换 0°/60°/120°/240°)' },
+    { key: 'over', label: '过调制 m=1.22' }
+  ], (key) => {
+    if (key === 'std') {
+      theta = 37; if (sTh) sTh.value = '37'; if (sMod) sMod.value = '80';
+    } else if (key === 'trap') {
+      theta = TRAP_ANGLES[trapCycleIdx % TRAP_ANGLES.length];
+      trapCycleIdx++;
+      mode = 'code';
+      if (segBox) segBox.querySelectorAll('button').forEach(x => x.classList.toggle('active', x.dataset.val === 'code'));
+      if (sTh) sTh.value = String(theta);
+      if (sMod) sMod.value = '80';
+    } else if (key === 'over') {
+      theta = 30; if (sTh) sTh.value = '30'; if (sMod) sMod.value = '122';
+    }
+    loop.markDirty();
+  }, 'std') : null;
 })();
 
 /* ============================================================
-   图 4-3c：七段式时间轴 + 三相桥臂状态（扇区法配套）
+   图 4-3c：七段式时间轴 + 三相桥臂状态（叠加中心对齐三角载波 + 单臂切换高亮）
    ============================================================ */
 (function segDetailPanel() {
   const c = setupCanvas('cv-seg-detail');
   if (!c) return;
   const { ctx, w, h } = c;
-  const player = makePlayer('btn-seg2-play');
+  const block = document.getElementById('viz-seg-detail');
+  const controls = block ? block.querySelector('.viz-controls') : null;
   const sPos = document.getElementById('seg2-pos');
   const sTh = document.getElementById('seg2-th');
   const sMod = document.getElementById('seg2-mod');
@@ -1472,683 +2411,1423 @@ function svCalc(m, deg) {
   const readout = document.getElementById('seg2-readout');
   let pos = 0.30;
 
-  sPos.addEventListener('input', () => { pos = +sPos.value / 1000; draw(); });
-  [sTh, sMod].forEach(el => el.addEventListener('input', draw));
-
-  function draw() {
-    const m = +sMod.value / 100, deg = +sTh.value;
-    vPos.textContent = pos.toFixed(2); vTh.textContent = deg + '°'; vMod.textContent = m.toFixed(2);
+  function render() {
+    const m = sMod ? +sMod.value / 100 : 0.80;
+    const deg = sTh ? +sTh.value : 25;
+    if (vPos) vPos.textContent = pos.toFixed(2);
+    if (vTh) vTh.textContent = deg + '°';
+    if (vMod) vMod.textContent = m.toFixed(2);
     const r = svCalc(m, deg);
-    ctx.clearRect(0, 0, w, h);
+    const P = beginCanvasFrame(ctx, w, h, true);
 
     /* 左：小六边形 */
-    const cx = 112, cy = 140, R = 74, S = R / (2 / 3);
+    const cx = 114, cy = 128, R = 74, S = R / (2 / 3);
     for (let i = 1; i <= 6; i++) {
       const a0 = (i - 1) * Math.PI / 3, a1 = i * Math.PI / 3;
       ctx.beginPath(); ctx.moveTo(cx, cy);
-      for (let k = 0; k <= 12; k++) {
-        const a = a0 + (a1 - a0) * k / 12;
-        ctx.lineTo(cx + Math.cos(a) * R, cy - Math.sin(a) * R);
-      }
+      ctx.lineTo(cx + Math.cos(a0) * R, cy - Math.sin(a0) * R);
+      ctx.lineTo(cx + Math.cos(a1) * R, cy - Math.sin(a1) * R);
       ctx.closePath();
-      ctx.fillStyle = i === r.s ? 'rgba(77,208,166,0.16)' : COL.faint; ctx.fill();
+      ctx.fillStyle = i === r.s ? vAlpha(P.accent, 0.16) : vAlpha(P.muted, 0.04);
+      ctx.fill();
     }
-    ctx.strokeStyle = COL.dim; ctx.lineWidth = 1.3; ctx.beginPath();
-    for (let i = 0; i <= 6; i++) {
-      const a = i * Math.PI / 3, x = cx + Math.cos(a) * R, y = cy - Math.sin(a) * R;
-      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
-    }
-    ctx.stroke();
+    drawHex(ctx, cx, cy, R);
+
     for (let i = 0; i < 6; i++) {
       const v = svVec(SV_SW[i]);
       const hot = (i === r.s - 1 || i === r.s % 6);
-      arrow(ctx, cx, cy, cx + v[0] * S, cy - v[1] * S, hot ? COL.good : COL.grid, 2, 6);
-      label(ctx, 'U' + (i + 1), cx + v[0] * S * 1.16, cy - v[1] * S * 1.16, hot ? COL.good : COL.dim, 10.5);
+      Viz.draw.vector(ctx, cx, cy, cx + v[0] * S, cy - v[1] * S, {
+        palette: P, color: hot ? P.good : P.grid, width: hot ? 2.1 : 1.1, head: hot ? 7 : 4.5, glow: false
+      });
+      Viz.text(ctx, 'U' + (i + 1), cx + v[0] * S * 1.17, cy - v[1] * S * 1.17, {
+        palette: P, color: hot ? P.good : P.muted, size: 10.5, bold: hot, align: 'center'
+      });
     }
+
     let acc = 0, curSeg = 6;
     for (let i = 0; i < 7; i++) { if (pos < acc + r.segDur[i] || i === 6) { curSeg = i; break; } acc += r.segDur[i]; }
-    const scol = [COL.dim, COL.good, COL.beta, COL.warn, COL.beta, COL.good, COL.dim];
+    const scol = [P.muted, P.good, P.beta, P.warn, P.beta, P.good, P.muted];
     const cvv = svVec(r.segSw[curSeg]);
-    const isZero = (curSeg === 0 || curSeg === 3);
+    const isZero = (curSeg === 0 || curSeg === 3 || curSeg === 6);
     if (isZero) {
       ctx.fillStyle = scol[curSeg];
-      ctx.beginPath(); ctx.arc(cx, cy, 6, 0, TAU); ctx.fill();
-      label(ctx, curSeg === 3 ? 'U₇' : 'U₀', cx + 16, cy - 12, scol[curSeg], 12);
+      ctx.beginPath(); ctx.arc(cx, cy, 6.5, 0, TAU); ctx.fill();
+      Viz.text(ctx, curSeg === 3 ? 'U₇' : 'U₀', cx + 16, cy - 12, { palette: P, color: scol[curSeg], size: 11.5, bold: true });
     } else {
-      arrow(ctx, cx, cy, cx + cvv[0] * S, cy - cvv[1] * S, scol[curSeg], 3.4, 10);
+      Viz.draw.vector(ctx, cx, cy, cx + cvv[0] * S, cy - cvv[1] * S, {
+        palette: P, color: scol[curSeg], width: 3.4, head: 10
+      });
     }
-    arrow(ctx, cx, cy, cx + r.ua * S, cy - r.ub * S, COL.white, 2.8, 10);
-    label(ctx, '扇区 ' + r.s, cx, cy + R + 44, COL.accent, 12);
-    label(ctx, 't1=' + r.t1.toFixed(2) + '  t2=' + r.t2.toFixed(2) + '  t0=' + r.t0.toFixed(3),
-      cx, cy + R + 62, COL.dim, 11);
+    Viz.draw.vector(ctx, cx, cy, cx + r.uaOut * S, cy - r.ubOut * S, {
+      palette: P, color: P.text, width: 2.6, head: 9, originDot: true
+    });
 
-    /* 右：时间条 */
-    const x0 = 250, x1 = 920, by = 88, bh = 46;
-    label(ctx, '七段式时间轴（宽度 = 实际时长）', (x0 + x1) / 2, 52, COL.dim, 12.5);
+    Viz.draw.badge(ctx, cx, cy + R + 32, `扇区 ${r.s} · t₁=${r.t1.toFixed(2)} t₂=${r.t2.toFixed(2)}`, P.hudBg, {
+      palette: P, textColor: P.accent, border: P.hudBorder, mono: true, fontSize: 10.5, radius: 6
+    });
+    Viz.text(ctx, `零矢量 t₀=${r.t0.toFixed(3)}`, cx, cy + R + 54, { palette: P, color: P.muted, size: 10.5, mono: true, align: 'center' });
+
+    /* 右：七段时间条 */
+    const x0 = 250, x1 = w - 20, by = 52, bh = 44;
+    Viz.text(ctx, '七段式时间轴（每次边界仅单桥臂切换）', (x0 + x1) * 0.5, 24, {
+      palette: P, color: P.text, size: 12, bold: true, align: 'center'
+    });
     const cum = []; let a2 = 0;
     for (let i = 0; i < 7; i++) { cum.push(a2); a2 += r.segDur[i]; }
     const sn = ['U₀', 'U' + r.s, 'U' + (r.s % 6 + 1), 'U₇', 'U' + (r.s % 6 + 1), 'U' + r.s, 'U₀'];
     let cur = x0;
     for (let i = 0; i < 7; i++) {
       const wd = r.segDur[i] * (x1 - x0);
-      ctx.fillStyle = scol[i]; ctx.globalAlpha = 0.88;
-      ctx.fillRect(cur, by, wd, bh); ctx.globalAlpha = 1;
-      ctx.strokeStyle = COL.bg; ctx.lineWidth = 1; ctx.strokeRect(cur, by, wd, bh);
-      if (wd > 34) {
-        const dark = (i === 1 || i === 5);
-        label(ctx, sn[i], cur + wd / 2, by + bh / 2 - 6, dark ? '#0d1117' : '#ffffff', 12.5);
-        label(ctx, r.segSw[i].join(''), cur + wd / 2, by + bh / 2 + 10, dark ? '#0d1117' : '#ffffff', 10.5);
+      if (wd > 0.5) {
+        ctx.fillStyle = vAlpha(scol[i], curSeg === i ? 1.0 : 0.62);
+        ctx.fillRect(cur, by, wd, bh);
+        ctx.strokeStyle = P.bg; ctx.lineWidth = 1.2; ctx.strokeRect(cur, by, wd, bh);
+        if (wd > 34) {
+          const fg = vContrast(scol[i]);
+          Viz.text(ctx, sn[i], cur + wd / 2, by + bh / 2 - 7, { color: fg, size: 11.5, bold: true, align: 'center' });
+          Viz.text(ctx, r.segSw[i].join(''), cur + wd / 2, by + bh / 2 + 9, { color: fg, size: 10, mono: true, align: 'center' });
+        }
       }
       cur += wd;
     }
-    const sx = x0 + pos * (x1 - x0);
-    ctx.strokeStyle = COL.white; ctx.lineWidth = 1.6;
-    ctx.beginPath(); ctx.moveTo(sx, by - 12); ctx.lineTo(sx, by + bh + 22); ctx.stroke();
-    ctx.fillStyle = COL.white;
-    ctx.beginPath(); ctx.arc(sx, by - 14, 3.4, 0, TAU); ctx.fill();
 
-    /* 三相 PWM */
-    const py = 196, PH = 15;
-    label(ctx, '三相上管通断（中心对齐，每相一整段）', x0, py - 22, COL.dim, 12, 'left');
+    /* 三相 PWM + 中心对齐三角载波 + 单臂切换边缘高亮 */
+    const py = 152, PH = 22, gap = 12;
+    const pc = [P.a, P.b, P.c];
+    Viz.text(ctx, '三相上管通断 + 中心对齐三角载波（圆点 = 单臂切换瞬间）', x0, py - 18, { palette: P, color: P.muted, size: 11.5 });
     for (let p = 0; p < 3; p++) {
-      const col = [COL.a, COL.b, COL.c][p];
-      label(ctx, 'ABC'[p], x0 - 16, py + p * (PH + 9) + PH / 2, col, 12.5);
+      const yRow = py + p * (PH + gap);
+      Viz.text(ctx, 'ABC'[p], x0 - 16, yRow + PH / 2, { palette: P, color: pc[p], size: 12, bold: true, align: 'center' });
       for (let i = 0; i < 7; i++) {
         const on = r.segSw[i][p];
         const wd = r.segDur[i] * (x1 - x0), x = x0 + cum[i] * (x1 - x0);
-        ctx.fillStyle = on ? col : COL.boxFill;
-        ctx.globalAlpha = on ? 0.9 : 1;
-        ctx.fillRect(x, py + p * (PH + 9), wd, PH);
-        ctx.globalAlpha = 1;
-        ctx.strokeStyle = COL.grid; ctx.lineWidth = 0.8;
-        ctx.strokeRect(x, py + p * (PH + 9), wd, PH);
+        ctx.fillStyle = on ? vAlpha(pc[p], 0.88) : P.boxFill;
+        ctx.fillRect(x, yRow, wd, PH);
+        ctx.strokeStyle = P.grid; ctx.lineWidth = 0.8; ctx.strokeRect(x, yRow, wd, PH);
       }
     }
-    readout.textContent = `当前段 ${curSeg + 1}/7 → `
-      + `${isZero ? (curSeg === 0 ? 'U₀(000)' : 'U₇(111)') : 'U' + r.s + ' / U' + (r.s % 6 + 1)}`
-      + `（开关码 ${r.segSw[curSeg].join('')}）　T1=${r.t1.toFixed(3)}Ts  T2=${r.t2.toFixed(3)}Ts  T0=${(2 * r.t0).toFixed(3)}Ts`;
-  }
-  function tick() {
-    if (player.playing) {
-      pos += 0.0032; if (pos > 1) pos = 0;
-      if (sPos) sPos.value = Math.round(pos * 1000);
-      draw();
+
+    const flips = drawCarrierAndEdges(ctx, x0, x1, py, py + 3 * PH + 2 * gap, r, P);
+    flips.forEach(fl => {
+      const fx = x0 + fl.t * (x1 - x0);
+      const fy = py + fl.ph * (PH + gap) + PH / 2;
+      const col = pc[fl.ph];
+      ctx.fillStyle = vAlpha(col, 0.3);
+      ctx.beginPath(); ctx.arc(fx, fy, 7, 0, TAU); ctx.fill();
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.arc(fx, fy, 3.3, 0, TAU); ctx.fill();
+      ctx.strokeStyle = P.bg; ctx.lineWidth = 1.2; ctx.stroke();
+      Viz.text(ctx, 'ABC'[fl.ph] + (fl.rising ? '↑' : '↓'), fx, by + bh + 16, {
+        palette: P, color: col, size: 10, bold: true, mono: true, align: 'center'
+      });
+    });
+
+    // 扫描游标
+    const sx = x0 + pos * (x1 - x0);
+    ctx.strokeStyle = P.warn; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.moveTo(sx, by - 10); ctx.lineTo(sx, py + 3 * PH + 2 * gap + 10); ctx.stroke();
+    ctx.fillStyle = P.warn;
+    ctx.beginPath(); ctx.arc(sx, by - 11, 3.6, 0, TAU); ctx.fill();
+
+    if (readout) {
+      readout.textContent = `段 ${curSeg + 1}/7 → ${sn[curSeg]}(${r.segSw[curSeg].join('')})  T₁=${r.t1.toFixed(3)}Ts  T₂=${r.t2.toFixed(3)}Ts  T₀=${(2 * r.t0).toFixed(3)}Ts`;
     }
-    requestAnimationFrame(tick);
   }
-  document.addEventListener('canvas-theme-change', draw);
-  document.addEventListener('canvas-redraw', draw);   // 画布重回视口时 perf.js 广播，补画一帧
-  draw();
-  requestAnimationFrame(tick);
+
+  const loop = Viz.createLoop('cv-seg-detail', {
+    playing: false,
+    playBtn: 'btn-seg2-play',
+    onFrame(dt) {
+      if (dt > 0) {
+        pos = (pos + 0.14 * dt) % 1;
+        if (sPos) sPos.value = Math.round(pos * 1000);
+      }
+      render();
+    },
+    onReset() {
+      pos = 0.30;
+      if (sPos) sPos.value = '300';
+      if (sTh) sTh.value = '25';
+      if (sMod) sMod.value = '80';
+      loop.setSpeed(1);
+    }
+  });
+
+  if (sPos) sPos.addEventListener('input', () => { pos = +sPos.value / 1000; loop.markDirty(); });
+  [sTh, sMod].forEach(el => { if (el) el.addEventListener('input', () => loop.markDirty()); });
+  if (controls) {
+    addSpeedGroup(controls, loop, [0.5, 1, 2]);
+    addResetButton(controls, () => loop.reset());
+  }
 })();
 
 /* ============================================================
-   图 4-5：SVPWM 六边形 + 马鞍波（含 SPWM 对比）
+   图 4-4：七段式时序全貌（六边形 + 时间条 + 中心对齐三角载波 + 单臂切换高亮）
+   ============================================================ */
+(function sv7seg() {
+  const c = setupCanvas('cv-sv-7seg');
+  if (!c) return;
+  const block = document.getElementById('viz-sv-7seg');
+  const controls = block ? block.querySelector('.viz-controls') : null;
+  const sPos = document.getElementById('seg-pos');
+  const sTh = document.getElementById('seg-th');
+  const sMod = document.getElementById('seg-mod');
+  const vPos = document.getElementById('seg-pos-val');
+  const vTh = document.getElementById('seg-th-val');
+  const vMod = document.getElementById('seg-mod-val');
+  const readout = document.getElementById('seg-readout');
+  let pos = 0.30;
+
+  function render() {
+    const m = sMod ? +sMod.value / 100 : 0.80;
+    const deg = sTh ? +sTh.value : 25;
+    if (vMod) vMod.textContent = m.toFixed(2);
+    if (vTh) vTh.textContent = deg + '°';
+    if (vPos) vPos.textContent = pos.toFixed(2);
+    const r = svCalc(m, deg);
+    const { ctx, w, h } = c;
+    const P = beginCanvasFrame(ctx, w, h, true);
+
+    /* ---------- 上左：六边形 ---------- */
+    const cx = 96, cy = 98, R = 58, S = R / (2 / 3);
+    drawHex(ctx, cx, cy, R);
+    for (let i = 0; i < 6; i++) {
+      const v = svVec(SV_SW[i]);
+      const hot = (i === r.s - 1 || i === r.s % 6);
+      Viz.draw.vector(ctx, cx, cy, cx + v[0] * S, cy - v[1] * S, {
+        palette: P, color: hot ? P.accent : P.grid, width: hot ? 1.8 : 1.1, head: hot ? 6 : 4.5, glow: false
+      });
+      Viz.text(ctx, 'U' + (i + 1), cx + v[0] * S * 1.2, cy - v[1] * S * 1.2, {
+        palette: P, color: hot ? P.accent : P.muted, size: 10.5, bold: hot, align: 'center'
+      });
+    }
+    let acc = 0, cur = 0;
+    for (let i = 0; i < 7; i++) {
+      if (pos < acc + r.segDur[i] || i === 6) { cur = i; break; }
+      acc += r.segDur[i];
+    }
+    const segCol = [P.muted, P.good, P.beta, P.warn, P.beta, P.good, P.muted];
+    const sn = ['U₀', 'U' + r.s, 'U' + (r.s % 6 + 1), 'U₇', 'U' + (r.s % 6 + 1), 'U' + r.s, 'U₀'];
+    const cvv = svVec(r.segSw[cur]);
+    if (cur === 0 || cur === 3 || cur === 6) {
+      ctx.fillStyle = segCol[cur];
+      ctx.beginPath(); ctx.arc(cx, cy, 6, 0, TAU); ctx.fill();
+      Viz.text(ctx, sn[cur], cx + 14, cy - 11, { palette: P, color: segCol[cur], size: 11, bold: true });
+    } else {
+      Viz.draw.vector(ctx, cx, cy, cx + cvv[0] * S, cy - cvv[1] * S, {
+        palette: P, color: segCol[cur], width: 3.1, head: 9.5
+      });
+    }
+    Viz.draw.vector(ctx, cx, cy, cx + r.uaOut * S, cy - r.ubOut * S, {
+      palette: P, color: P.text, width: 2.6, head: 9, originDot: true
+    });
+    Viz.draw.badge(ctx, cx, 18, `扇区 ${r.s}`, P.hudBg, {
+      palette: P, textColor: P.accent, border: P.hudBorder, fontSize: 10.5, radius: 6
+    });
+
+    /* ---------- 上右：七段时间条 ---------- */
+    const x0 = 188, x1 = w - 16, by = 44, bh = 36;
+    Viz.text(ctx, '一个 PWM 周期 7 段回文时序', (x0 + x1) * 0.5, 22, {
+      palette: P, color: P.text, size: 11.5, bold: true, align: 'center'
+    });
+    let cxr = x0;
+    for (let i = 0; i < 7; i++) {
+      const wd = r.segDur[i] * (x1 - x0);
+      if (wd > 0.5) {
+        ctx.fillStyle = vAlpha(segCol[i], cur === i ? 1.0 : 0.55);
+        ctx.fillRect(cxr, by, wd, bh);
+        ctx.strokeStyle = P.bg; ctx.lineWidth = 1.1; ctx.strokeRect(cxr, by, wd, bh);
+        if (wd > 28) {
+          Viz.text(ctx, r.segSw[i].join(''), cxr + wd / 2, by + bh / 2, {
+            color: vContrast(segCol[i]), size: 10.5, bold: true, mono: true, align: 'center'
+          });
+        }
+      }
+      cxr += wd;
+    }
+    const sx = x0 + pos * (x1 - x0);
+    ctx.strokeStyle = P.warn; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(sx, by - 6); ctx.lineTo(sx, by + bh + 6); ctx.stroke();
+
+    Viz.draw.hud(ctx, x0, 96, x1 - x0, [
+      { label: '当前段', value: `${sn[cur]} (${r.segSw[cur].join('')})`, color: segCol[cur] },
+      { label: '权重', value: `T₁=${r.t1.toFixed(2)} T₂=${r.t2.toFixed(2)} T₀=${(2 * r.t0).toFixed(2)}`, color: P.text },
+      { label: '占空比', value: `(${r.d.map(v => v.toFixed(2)).join(', ')})`, color: P.accent }
+    ], { palette: P, rowHeight: 18, padX: 9, padY: 5, fontSize: 10.5 });
+
+    /* ---------- 下：三相 PWM + 三角载波 + 单臂切换标注 ---------- */
+    const xL = 56, xR = w - 16, mid = (xL + xR) * 0.5, W = xR - xL;
+    Viz.text(ctx, '三相中心对齐 PWM + 三角载波（单周期每相仅开关 2 次）', xL, 182, {
+      palette: P, color: P.text, size: 11.5, bold: true
+    });
+    const yT = [204, 254, 304], yB = [236, 286, 336];
+    const pc = [P.a, P.b, P.c];
+
+    // 底层三角载波
+    const flips = drawCarrierAndEdges(ctx, xL, xR, yT[0], yB[2], r, P);
+
+    for (let ph = 0; ph < 3; ph++) {
+      const d = r.d[ph], hw = d * W * 0.5;
+      ctx.strokeStyle = P.grid; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(xL, yB[ph]); ctx.lineTo(xR, yB[ph]); ctx.stroke();
+      ctx.fillStyle = vAlpha(pc[ph], 0.16);
+      ctx.fillRect(mid - hw, yT[ph], 2 * hw, yB[ph] - yT[ph]);
+      ctx.strokeStyle = pc[ph]; ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(xL, yB[ph]);
+      ctx.lineTo(mid - hw, yB[ph]);
+      ctx.lineTo(mid - hw, yT[ph]);
+      ctx.lineTo(mid + hw, yT[ph]);
+      ctx.lineTo(mid + hw, yB[ph]);
+      ctx.lineTo(xR, yB[ph]);
+      ctx.stroke();
+      Viz.text(ctx, 'ABC'[ph], 26, (yT[ph] + yB[ph]) * 0.5, { palette: P, color: pc[ph], size: 13, bold: true, align: 'center' });
+      Viz.text(ctx, 'D=' + d.toFixed(3), xR - 2, yT[ph] - 7, { palette: P, color: P.muted, size: 10, mono: true, align: 'right' });
+    }
+
+    // 单臂切换高亮圆点
+    flips.forEach(fl => {
+      const fx = xL + fl.t * W;
+      const fy = (yT[fl.ph] + yB[fl.ph]) * 0.5;
+      ctx.fillStyle = pc[fl.ph];
+      ctx.beginPath(); ctx.arc(fx, fy, 3.2, 0, TAU); ctx.fill();
+      ctx.strokeStyle = P.bg; ctx.lineWidth = 1.1; ctx.stroke();
+    });
+
+    const wx = xL + pos * W;
+    ctx.strokeStyle = P.warn; ctx.lineWidth = 1.7;
+    ctx.beginPath(); ctx.moveTo(wx, 194); ctx.lineTo(wx, 344); ctx.stroke();
+    Viz.text(ctx, '← 一个 PWM 周期 Ts →', mid, h - 12, { palette: P, color: P.muted, size: 10.5, align: 'center' });
+
+    if (readout) {
+      readout.textContent = `θ=${deg}°  扇区 ${r.s}${r.over ? '（过调制限幅）' : ''}  当前 ${sn[cur]}(${r.segSw[cur].join('')})  T₁=${r.t1.toFixed(2)} T₂=${r.t2.toFixed(2)} T₀=${(2 * r.t0).toFixed(2)}`;
+    }
+  }
+
+  const loop = Viz.createLoop('cv-sv-7seg', {
+    playing: false,
+    playBtn: 'btn-7seg-play',
+    onFrame(dt) {
+      if (dt > 0) {
+        pos = (pos + 0.16 * dt) % 1;
+        if (sPos) sPos.value = Math.round(pos * 1000);
+      }
+      render();
+    },
+    onReset() {
+      pos = 0.30;
+      if (sPos) sPos.value = '300';
+      if (sTh) sTh.value = '25';
+      if (sMod) sMod.value = '80';
+      loop.setSpeed(1);
+    }
+  });
+
+  if (sPos) sPos.addEventListener('input', () => { pos = +sPos.value / 1000; loop.markDirty(); });
+  [sTh, sMod].forEach(el => { if (el) el.addEventListener('input', () => loop.markDirty()); });
+  if (controls) {
+    addSpeedGroup(controls, loop, [0.5, 1, 2]);
+    addResetButton(controls, () => loop.reset());
+  }
+})();
+
+/* ============================================================
+   图 4-5：SVPWM 六边形 + 马鞍波（外接圆 + 真实削顶双箭头 + 零序三次谐波）
    ============================================================ */
 (function svpwmViz() {
   const hex = setupCanvas('cv-sv-hex');
   const duty = setupCanvas('cv-sv-duty');
   if (!hex || !duty) return;
-  const player = makePlayer('btn-sv-play');
+
+  const block = document.getElementById('viz-svpwm');
+  const controls = block ? block.querySelector('.viz-controls') : null;
   const modSlider = document.getElementById('sv-mod');
   const modVal = document.getElementById('sv-mod-val');
   const spwmBtn = document.getElementById('btn-sv-spwm');
   const readout = document.getElementById('sv-readout');
-  let tDeg = 0, showSpwm = false;
 
-  spwmBtn.addEventListener('click', () => {
-    showSpwm = !showSpwm;
-    spwmBtn.classList.toggle('active', showSpwm);
-    spwmBtn.textContent = showSpwm ? '✓ 已叠加 SPWM 正弦波' : '对比：叠加 SPWM 正弦波';
-  });
+  // 扩展调制度滑块到 130%，以支持过调制削顶演示
+  if (modSlider) { modSlider.max = '130'; modSlider.step = '0.5'; }
 
-  // 基本有效矢量角度：U1=0°, U2=60°, ... U6=300°
-  const baseVec = [];
-  for (let i = 0; i < 6; i++) baseVec.push(i * Math.PI / 3);
+  let tDeg = 22;
+  let showSpwm = false;
 
-  function draw() {
-    // m 定义：m=1.0 → 相电压幅值 0.5·Udc（SPWM 满调制）
-    //         m=1.1547 → 0.577·Udc（SVPWM 线性上限，2/√3 倍）
-    const m = +modSlider.value / 100;
-    modVal.textContent = m.toFixed(2);
-    const th = tDeg * Math.PI / 180;
-    // 空间矢量（相电压幅值 = m/2；六边形上按 2/3 → R 缩放）
-    const refAlpha = 0.75 * m * Math.cos(th), refBeta = 0.75 * m * Math.sin(th);
-    // 扇区 (0..5)
-    let sector = Math.floor(((th % TAU) + TAU) % TAU / (Math.PI / 3));
-    const over = m > 1.1547;
+  function render() {
+    const m = modSlider ? +modSlider.value / 100 : 0.80;
+    if (modVal) modVal.textContent = m.toFixed(3);
+    const deg = ((tDeg % 360) + 360) % 360;
+    const th = deg * Math.PI / 180;
+    const r = svCalc(m, deg);
+    const sector = r.s - 1;
+    const overLinear = m > 1.1547 + 1e-4;
 
-    // --- 左：六边形 ---
+    /* ---------- 左：六边形 + 外接圆 + 扇区柔光 + 真实削顶双箭头 ---------- */
     {
-      const { ctx, cx, cy } = hex; const R = 115;
-      ctx.clearRect(0, 0, hex.w, hex.h);
-      ctx.strokeStyle = COL.dim; ctx.lineWidth = 1.5;
+      const { ctx, w, h } = hex;
+      const P = beginCanvasFrame(ctx, w, h, true);
+      const cx = w * 0.5, cy = h * 0.52, R = 108, S = R / (2 / 3);
+
+      // 当前扇区柔光高亮
+      const a0 = sector * Math.PI / 3, a1 = (sector + 1) * Math.PI / 3;
+      ctx.save();
       ctx.beginPath();
-      for (let i = 0; i <= 6; i++) {
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(a0) * R, cy - Math.sin(a0) * R);
+      ctx.lineTo(cx + Math.cos(a1) * R, cy - Math.sin(a1) * R);
+      ctx.closePath();
+      ctx.fillStyle = vAlpha(r.over ? P.warn : P.accent, 0.16);
+      ctx.fill();
+      ctx.restore();
+
+      drawHex(ctx, cx, cy, R);
+
+      // 三个极限圆：SPWM (0.5 Udc)、SVPWM 内切圆 (Udc/√3)、六阶梯外接圆 (2/3 Udc)
+      ctx.save();
+      ctx.setLineDash([4, 3]); ctx.lineWidth = 1.25;
+      // 外接圆（方波极限）
+      ctx.strokeStyle = vAlpha(P.danger, 0.55);
+      ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.stroke();
+      // 内切圆（SVPWM 线性上限）
+      ctx.strokeStyle = vAlpha(P.accent, 0.62);
+      ctx.beginPath(); ctx.arc(cx, cy, R * SV_SQRT3 / 2, 0, TAU); ctx.stroke();
+      // SPWM 内圆（当对比开启时高亮）
+      if (showSpwm) {
+        ctx.strokeStyle = vAlpha(P.warn, 0.65);
+        ctx.setLineDash([2, 3]);
+        ctx.beginPath(); ctx.arc(cx, cy, 0.5 * S, 0, TAU); ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // 6 个基本矢量
+      for (let i = 0; i < 6; i++) {
         const a = i * Math.PI / 3;
         const x = cx + Math.cos(a) * R, y = cy - Math.sin(a) * R;
-        i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+        const inSec = (i === sector || i === (sector + 1) % 6);
+        Viz.draw.vector(ctx, cx, cy, x, y, {
+          palette: P,
+          color: i === sector ? P.good : (i === (sector + 1) % 6 ? P.beta : P.grid),
+          width: inSec ? 2.4 : 1.1,
+          head: inSec ? 8 : 4.5,
+          glow: false
+        });
+        Viz.text(ctx, 'U' + (i + 1), cx + Math.cos(a) * (R + 15), cy - Math.sin(a) * (R + 15), {
+          palette: P, color: inSec ? P.text : P.muted, size: 11, bold: inSec, align: 'center'
+        });
       }
-      ctx.stroke();
-      for (let i = 0; i < 6; i++) {
-        const a = baseVec[i];
-        const x = cx + Math.cos(a) * R, y = cy - Math.sin(a) * R;
-        const inSector = (i === sector || i === (sector + 1) % 6);
-        arrow(ctx, cx, cy, x, y, inSector ? COL.dq : COL.dim, inSector ? 3 : 1.5, inSector ? 9 : 6);
-        label(ctx, 'U' + (i + 1), cx + Math.cos(a) * (R + 16), cy - Math.sin(a) * (R + 16), inSector ? COL.dq : COL.dim, 12);
+
+      // 相邻矢量分解虚线（基于实际输出的 t1, t2）
+      const V1 = svVec(SV_SW[sector]), V2 = svVec(SV_SW[(sector + 1) % 6]);
+      const p1x = cx + V1[0] * S * r.t1, p1y = cy - V1[1] * S * r.t1;
+      const p2x = cx + r.uaOut * S, p2y = cy - r.ubOut * S;
+      ctx.save();
+      ctx.setLineDash([4, 3]); ctx.lineWidth = 1.6;
+      ctx.strokeStyle = P.good;
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(p1x, p1y); ctx.stroke();
+      ctx.strokeStyle = P.beta;
+      ctx.beginPath(); ctx.moveTo(p1x, p1y); ctx.lineTo(p2x, p2y); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // 指令矢量 vs 真实削顶输出矢量（过调制双箭头对比！）
+      const cmdX = cx + r.ua * S, cmdY = cy - r.ub * S;
+      if (r.over) {
+        // 红色虚线：越界指令 U_ref*
+        Viz.draw.vector(ctx, cx, cy, cmdX, cmdY, {
+          palette: P, color: P.danger, width: 2.2, head: 8.5, dash: [4, 3], glow: false,
+          label: 'U_cmd', labelOffset: 13, labelSize: 10.5
+        });
+        // 实心亮箭头：投影削顶回六边形边的实际输出 U_out
+        Viz.draw.vector(ctx, cx, cy, p2x, p2y, {
+          palette: P, color: P.warn, width: 3.3, head: 10, originDot: true,
+          label: 'U_out', labelBg: true, labelOffset: 13, labelSize: 10.5
+        });
+        // 削顶投影点
+        ctx.fillStyle = P.warn;
+        ctx.beginPath(); ctx.arc(p2x, p2y, 4.2, 0, TAU); ctx.fill();
+      } else {
+        Viz.draw.vector(ctx, cx, cy, cmdX, cmdY, {
+          palette: P, color: P.text, width: 3.2, head: 10, originDot: true,
+          label: 'U_ref', labelBg: true, labelOffset: 14, labelSize: 11
+        });
       }
-      // 内切圆 = 线性调制上限
-      ctx.strokeStyle = COL.grid; ctx.setLineDash([3, 4]);
-      ctx.beginPath(); ctx.arc(cx, cy, R * Math.cos(Math.PI / 6), 0, TAU); ctx.stroke(); ctx.setLineDash([]);
-      // 期望矢量
-      const rx = cx + refAlpha * R, ry = cy - refBeta * R;
-      arrow(ctx, cx, cy, rx, ry, over ? COL.warn : COL.white, 3, 10);
-      label(ctx, 'Uref', (cx + rx) / 2 + 24, (cy + ry) / 2 - 10, over ? COL.warn : COL.white, 12);
-      label(ctx, `扇区 ${sector + 1}`, cx, 16, COL.accent, 14);
-      label(ctx, over ? '⚠ 已超出六边形 → 过调制失真' : '虚线圆 = 线性调制上限', cx, cy + R + 20, over ? COL.warn : COL.dim, 11);
+
+      Viz.draw.badge(ctx, 10, 16, `扇区 ${r.s}`, P.hudBg, {
+        palette: P, align: 'left', textColor: P.accent, border: P.hudBorder, fontSize: 10.5, radius: 6
+      });
+      Viz.draw.badge(ctx, w - 10, 16, r.over ? '⚠ 过调制削顶' : (overLinear ? '边角进入过调制' : '线性区'), P.hudBg, {
+        palette: P, align: 'right', textColor: r.over ? P.danger : (overLinear ? P.warn : P.good),
+        border: P.hudBorder, fontSize: 10.5, radius: 6
+      });
+      Viz.text(ctx, '绿圆=Udc/√3(SVPWM) · 红圆=2Udc/3(方波)', cx, h - 13, {
+        palette: P, color: P.muted, size: 10, align: 'center'
+      });
     }
-    // --- 右：马鞍波（+SPWM 对比） ---
+
+    /* ---------- 右：马鞍波 + 零序三次谐波 v_mid + 角度刻度 ---------- */
     {
       const { ctx, w, h } = duty;
-      ctx.clearRect(0, 0, w, h);
-      const top = 24, bot = h - 26, mid = (top + bot) / 2;
-      // 0 / 0.5 / 1 三条参考线
-      ctx.strokeStyle = COL.grid; ctx.lineWidth = 1;
-      [top, mid, bot].forEach(y => { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); });
-      label(ctx, '1.0', w - 6, top - 9, COL.dim, 10, 'right');
-      label(ctx, '0.5', w - 6, mid - 9, COL.dim, 10, 'right');
-      label(ctx, '0', w - 6, bot + 10, COL.dim, 10, 'right');
+      const P = beginCanvasFrame(ctx, w, h, true);
+      const rect = { x: 40, y: 32, w: w - 54, h: h - 72 };
+      const colors = [P.a, P.b, P.c];
 
-      const colors = [COL.a, COL.b, COL.c];
-      const yOf = d => bot - Math.max(-0.06, Math.min(1.06, d)) * (bot - top);
+      const clamp01 = v => Math.max(0, Math.min(1, v));
+      const svDuty = (ang, ph) => {
+        const a0 = m * Math.cos(ang), b0 = m * Math.cos(ang - TAU / 3), c0 = m * Math.cos(ang + TAU / 3);
+        const arr = [a0, b0, c0];
+        const vmid = (Math.max(a0, b0, c0) + Math.min(a0, b0, c0)) * 0.5;
+        return clamp01((arr[ph] - vmid + 1) * 0.5);
+      };
+      const vcmWave = (ang) => {
+        const a0 = m * Math.cos(ang), b0 = m * Math.cos(ang - TAU / 3), c0 = m * Math.cos(ang + TAU / 3);
+        const vmid = (Math.max(a0, b0, c0) + Math.min(a0, b0, c0)) * 0.5;
+        return 0.5 - vmid * 0.5;
+      };
 
-      // SPWM 对比：要产生同样大小的相电压，正弦调制波需要 (m/2)·cos + 0.5
+      const channels = [
+        { label: 'Ta', color: colors[0], width: 2.2, fn: (tn) => svDuty(tn * TAU, 0) },
+        { label: 'Tb', color: colors[1], width: 2.2, fn: (tn) => svDuty(tn * TAU, 1) },
+        { label: 'Tc', color: colors[2], width: 2.2, fn: (tn) => svDuty(tn * TAU, 2) },
+        { label: 'v_cm(3次)', color: P.warn, width: 1.6, dash: [5, 3], fn: (tn) => vcmWave(tn * TAU) }
+      ];
+
       if (showSpwm) {
         for (let ph = 0; ph < 3; ph++) {
-          ctx.strokeStyle = colors[ph]; ctx.lineWidth = 1.4;
-          ctx.setLineDash([4, 3]); ctx.globalAlpha = 0.75;
-          ctx.beginPath();
-          for (let x = 0; x <= w; x++) {
-            const tt = (x / w) * TAU + th;
-            const base = Math.cos(tt - ph * TAU / 3);
-            const dSp = (m / 2) * base + 0.5;
-            const y = yOf(dSp);
-            x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-          }
-          ctx.stroke();
-          ctx.setLineDash([]); ctx.globalAlpha = 1;
+          channels.push({
+            color: colors[ph], width: 1.3, dash: [3, 3], alpha: 0.65,
+            fn: (tn) => (m * 0.5) * Math.cos(tn * TAU - ph * TAU / 3) + 0.5
+          });
         }
       }
-      // SVPWM 马鞍波
-      for (let ph = 0; ph < 3; ph++) {
-        ctx.strokeStyle = colors[ph]; ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        for (let x = 0; x <= w; x++) {
-          const tt = (x / w) * TAU + th;
-          const a0 = m * Math.cos(tt);
-          const b0 = m * Math.cos(tt - TAU / 3);
-          const c0 = m * Math.cos(tt + TAU / 3);
-          const arr = [a0, b0, c0];
-          const midv = (Math.max(...arr) + Math.min(...arr)) / 2;
-          const y = yOf((arr[ph] - midv + 1) / 2);
-          x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-      }
-      label(ctx, 'Ta', 16, 12, COL.a, 12);
-      label(ctx, 'Tb', 44, 12, COL.b, 12);
-      label(ctx, 'Tc', 72, 12, COL.c, 12);
-      label(ctx, showSpwm ? '实线 = SVPWM 马鞍波　虚线 = SPWM 正弦调制波（同样输出，它会先削顶）'
-        : '三相占空比（马鞍波）', w / 2, h - 9, showSpwm ? COL.warn : COL.dim, 11);
+
+      Viz.draw.scope(ctx, rect, {
+        palette: P,
+        title: showSpwm ? 'SVPWM 马鞍波 (实线) vs SPWM 正弦 (虚线)' : '三相占空比马鞍波 & 零序共模',
+        xMin: 0, xMax: 360, xUnit: '°',
+        yMin: -0.08, yMax: 1.08,
+        grid: { xSteps: 4, ySteps: 4, subDiv: 2, yDigits: 1 },
+        refLines: [
+          { y: 1.0, color: P.danger, dash: [3, 3], label: '1.0 轨' },
+          { y: 0.0, color: P.danger, dash: [3, 3] }
+        ],
+        cursor: deg / 360,
+        channels
+      });
+
+      const dNow = [svDuty(th, 0), svDuty(th, 1), svDuty(th, 2)];
+      Viz.draw.badge(ctx, w * 0.5, h - 13,
+        `D=(${dNow.map(v => v.toFixed(2)).join(', ')})  v_cm=${vcmWave(th).toFixed(2)}  ${m > 1.0 && showSpwm ? 'SPWM 已越界削顶!' : ''}`,
+        P.hudBg, { palette: P, textColor: r.over ? P.danger : P.text, border: P.hudBorder, mono: true, fontSize: 10.5, radius: 6 });
     }
+
     const pct = (m / 1.1547 * 100).toFixed(0);
-    readout.textContent = `m=${m.toFixed(2)} → 相电压幅值 ${(m / 2).toFixed(3)}·Udc（SVPWM 上限的 ${pct}%）  θ=${(tDeg % 360).toFixed(0)}°  扇区 ${sector + 1}`;
+    if (readout) {
+      readout.textContent = `m=${m.toFixed(3)} → |U_cmd|=${(m / 2).toFixed(3)} Udc (${pct}% SVPWM 上限)  θ=${deg.toFixed(0)}°  扇区 ${r.s}${r.over ? '  ⚠ 实际输出已沿六边形削顶' : ''}`;
+    }
   }
-  function tick() {
-    if (player.playing) tDeg = (tDeg + 0.9) % 360;
-    draw(); requestAnimationFrame(tick);
+
+  const loop = Viz.createLoop(['cv-sv-hex', 'cv-sv-duty'], {
+    playing: false,
+    playBtn: 'btn-sv-play',
+    onFrame(dt) {
+      if (dt > 0) tDeg = (tDeg + 46 * dt) % 360;
+      render();
+    },
+    onReset() {
+      tDeg = 22; showSpwm = false;
+      if (modSlider) modSlider.value = '80';
+      if (spwmBtn) { spwmBtn.classList.remove('active'); spwmBtn.textContent = '对比：叠加 SPWM 正弦波'; }
+      if (presetCtrl) presetCtrl.clearActive();
+    }
+  });
+
+  if (spwmBtn) {
+    spwmBtn.addEventListener('click', () => {
+      showSpwm = !showSpwm;
+      spwmBtn.classList.toggle('active', showSpwm);
+      spwmBtn.textContent = showSpwm ? '✓ 已叠加 SPWM 正弦波' : '对比：叠加 SPWM 正弦波';
+      loop.markDirty();
+    });
   }
-  modSlider.addEventListener('input', draw);
-  spwmBtn.addEventListener('click', draw);
-  document.addEventListener('canvas-theme-change', draw);
-  document.addEventListener('canvas-redraw', draw);   // 画布重回视口时 perf.js 广播，补画一帧
-  tick();
+  if (modSlider) modSlider.addEventListener('input', () => { if (presetCtrl) presetCtrl.clearActive(); loop.markDirty(); });
+
+  if (controls) addResetButton(controls, () => loop.reset());
+  const presetCtrl = controls ? addPresetBar(controls, '调制工况', [
+    { key: 'spwm', label: 'SPWM 上限 m=1.00' },
+    { key: 'svmax', label: 'SVPWM 满调制 m=1.155' },
+    { key: 'over', label: '过调制削顶 m=1.22' }
+  ], (key) => {
+    if (key === 'spwm') {
+      if (modSlider) modSlider.value = '100';
+      showSpwm = true;
+      if (spwmBtn) { spwmBtn.classList.add('active'); spwmBtn.textContent = '✓ 已叠加 SPWM 正弦波'; }
+    } else if (key === 'svmax') {
+      if (modSlider) modSlider.value = '115.5';
+    } else if (key === 'over') {
+      if (modSlider) modSlider.value = '122';
+      tDeg = 30;
+    }
+    loop.markDirty();
+  }) : null;
 })();
 
 /* ============================================================
-   图 4-6：24V 母线全景动画
-   ① 端电压：原始目标 12V+正弦（虚线，会越界）→ 平移 k 后塞进 0~24V（实线）
-      浮动中点 n = 12V + k（黄线，3 倍频摆动）
-   ② 相电压 = 端电压 − n：k 被中点浮动吃掉，仍是纯正弦
-   ③ 占空比 = 端电压/24V：马鞍波；白虚线 = 三相公共电平 0.5 + k/24
+   图 4-6：母线全景动画（修复 PCOL 颜色快照 Bug + 12V/24V/48V 切换 + m≤1.18 过调制）
    ============================================================ */
 (function bus24VViz() {
   const cv = setupCanvas('cv-24v');
   if (!cv) return;
   const { ctx, w, h } = cv;
-  const player = makePlayer('btn-24v-play');
+  const block = document.getElementById('viz-24v');
+  const controls = block ? block.querySelector('.viz-controls') : null;
   const modSlider = document.getElementById('mv-mod');
   const modVal = document.getElementById('mv-mod-val');
   const spdSlider = document.getElementById('mv-spd');
   const spdVal = document.getElementById('mv-spd-val');
   const origBtn = document.getElementById('btn-24v-orig');
   const readout = document.getElementById('mv-readout');
-  let tDeg = 20, showOrig = true;
 
-  const UDC = 24, HALF = 12, PHMAX = UDC / Math.sqrt(3);   // 13.856V
-  const PCOL = [COL.a, COL.b, COL.c];
+  // 扩展调制度滑块上限至 118%，用于演示过调制母线轨削顶
+  if (modSlider) modSlider.max = '118';
 
-  origBtn.addEventListener('click', () => {
-    showOrig = !showOrig;
-    origBtn.classList.toggle('active', showOrig);
-    origBtn.textContent = showOrig ? '✓ 原始目标电压（虚线）' : '显示原始目标电压';
-  });
+  let tDeg = 20;
+  let showOrig = true;
+  let udc = 24; // 12 | 24 | 48
 
-  /* ---- 面板布局（三个纵向堆叠子图） ---- */
-  const px0 = 56, px1 = w - 16;
-  const P = {
-    term: { top: 22, bot: 320, vmin: -3, vmax: 27 },      // 端电压
-    ph:   { top: 360, bot: 500, vmin: -16, vmax: 16 },    // 相电压
-    duty: { top: 536, bot: 628, vmin: -0.06, vmax: 1.06 } // 占空比
-  };
-  const yOf = (p, v) => p.bot - (v - p.vmin) / (p.vmax - p.vmin) * (p.bot - p.top);
+  const px0 = 60, px1 = w - 18;
   const xOf = f => px0 + f * (px1 - px0);
 
-  function hline(p, v, color, width = 1, dash = null) {
-    ctx.strokeStyle = color; ctx.lineWidth = width;
-    if (dash) ctx.setLineDash(dash);
-    ctx.beginPath(); ctx.moveTo(px0, yOf(p, v)); ctx.lineTo(px1, yOf(p, v)); ctx.stroke();
-    ctx.setLineDash([]);
-  }
-  function vline(x, y0, y1, color, dash = [4, 4]) {
-    ctx.strokeStyle = color; ctx.lineWidth = 1;
-    if (dash) ctx.setLineDash(dash);
-    ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
-    ctx.setLineDash([]);
-  }
-  function drawArr(arr, p, color, width = 2, dash = null, alpha = 1) {
-    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.globalAlpha = alpha;
-    if (dash) ctx.setLineDash(dash);
-    ctx.beginPath();
-    for (let i = 0; i < arr.length; i++) {
-      const x = xOf(i / (arr.length - 1)), y = yOf(p, arr[i]);
-      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-    }
-    ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
-  }
+  function render() {
+    // 关键修复：每帧实时获取最新语义色板，彻底消除主题切换后三相曲线不更新的 Bug！
+    const P = beginCanvasFrame(ctx, w, h, true);
+    const PCOL = [P.a, P.b, P.c];
 
-  function draw() {
-    ctx.clearRect(0, 0, w, h);
-    const m = +modSlider.value / 100;
-    modVal.textContent = m.toFixed(2);
-    const spd = +spdSlider.value;
-    spdVal.textContent = spd;
+    const m = modSlider ? +modSlider.value / 100 : 0.80;
+    const spd = spdSlider ? +spdSlider.value : 4;
+    if (modVal) modVal.textContent = m.toFixed(2);
+    if (spdVal) spdVal.textContent = String(spd);
+
+    const HALF = udc * 0.5;
+    const PHMAX = udc / SV_SQRT3;
     const th = tDeg * Math.PI / 180;
     const A = m * PHMAX;
+    const isOver = m > 1.0 + 1e-4;
 
-    /* 逐采样点算全部曲线（“现在” = 窗口最左端） */
+    const panels = {
+      term: { top: 26, bot: 312, vmin: -udc * 0.14, vmax: udc * 1.14 },
+      ph:   { top: 354, bot: 498, vmin: -PHMAX * 1.22, vmax: PHMAX * 1.22 },
+      duty: { top: 534, bot: 628, vmin: -0.08, vmax: 1.08 }
+    };
+    const yOf = (pan, v) => pan.bot - (v - pan.vmin) / (pan.vmax - pan.vmin) * (pan.bot - pan.top);
+
+    function hline(pan, v, color, width = 1, dash = null) {
+      ctx.save();
+      ctx.strokeStyle = color; ctx.lineWidth = width;
+      if (dash) ctx.setLineDash(dash);
+      const y = Math.round(yOf(pan, v)) + 0.5;
+      ctx.beginPath(); ctx.moveTo(px0, y); ctx.lineTo(px1, y); ctx.stroke();
+      ctx.restore();
+    }
+    function drawArr(arr, pan, color, width = 2, dash = null, al = 1) {
+      ctx.save();
+      ctx.strokeStyle = color; ctx.lineWidth = width; ctx.globalAlpha = al;
+      if (dash) ctx.setLineDash(dash);
+      ctx.beginPath();
+      for (let i = 0; i < arr.length; i++) {
+        const x = xOf(i / (arr.length - 1)), y = yOf(pan, arr[i]);
+        i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
     const N = 300;
-    const orig = [[], [], []], shift = [[], [], []], phV = [[], [], []], dut = [[], [], []];
+    const orig = [[], [], []], shift = [[], [], []], phV = [[], [], []], phIdeal = [[], [], []], dut = [[], [], []];
     const kArr = [], nArr = [];
     for (let i = 0; i <= N; i++) {
       const ang = th + (i / N) * TAU;
       const v = [0, 1, 2].map(ph => A * Math.cos(ang - ph * TAU / 3));
-      const vmax = Math.max(...v), vmin = Math.min(...v);
-      const k = -(vmax + vmin) / 2;          // 零序平移量（V）
-      const n = HALF + k;                    // 浮动中点对 V− 的电压
+      const vmax = Math.max(v[0], v[1], v[2]), vmin = Math.min(v[0], v[1], v[2]);
+      const k = -(vmax + vmin) * 0.5;
+      // 物理母线削顶 [0, Udc]
+      const tRaw = [0, 1, 2].map(ph => HALF + v[ph] + k);
+      const tClamped = tRaw.map(val => Viz.clamp(val, 0, udc));
+      const nActual = (tClamped[0] + tClamped[1] + tClamped[2]) / 3;
       for (let ph = 0; ph < 3; ph++) {
-        orig[ph].push(HALF + v[ph]);         // 平移前的端电压目标
-        shift[ph].push(HALF + v[ph] + k);    // 平移后的端电压
-        phV[ph].push(v[ph]);                 // 相电压（= 端电压 − 中点）
-        dut[ph].push((HALF + v[ph] + k) / UDC);
+        orig[ph].push(HALF + v[ph]);
+        shift[ph].push(tClamped[ph]);
+        phIdeal[ph].push(v[ph]);
+        phV[ph].push(tClamped[ph] - nActual); // 削顶后的真实相电压（出现平顶畸变）
+        dut[ph].push(tClamped[ph] / udc);
       }
-      kArr.push(k); nArr.push(n);
+      kArr.push(nActual - HALF);
+      nArr.push(nActual);
     }
     const kNow = kArr[0];
 
     /* ---- ① 端电压面板 ---- */
-    const pT = P.term;
-    hline(pT, 24, COL.dim, 1.2); label(ctx, '24V（V+ 母线）', px0 + 6, yOf(pT, 24) - 10, COL.dim, 11, 'left');
-    hline(pT, 0, COL.dim, 1.2);  label(ctx, '0V（V−）', px0 + 6, yOf(pT, 0) + 11, COL.dim, 11, 'left');
-    hline(pT, 12, COL.grid, 1, [4, 4]); label(ctx, '12V = Udc/2', px1 - 6, yOf(pT, 12) - 9, COL.dim, 10.5, 'right');
+    const pT = panels.term;
+    Viz.draw.grid(ctx, { x: px0, y: pT.top, w: px1 - px0, h: pT.bot - pT.top }, {
+      palette: P, xSteps: 4, ySteps: 4, subDiv: 2, fill: true, showTicks: false
+    });
+    // 超出母线轨的禁止阴影区
+    ctx.fillStyle = vAlpha(P.danger, isOver ? 0.14 : 0.06);
+    ctx.fillRect(px0, pT.top, px1 - px0, yOf(pT, udc) - pT.top);
+    ctx.fillRect(px0, yOf(pT, 0), px1 - px0, pT.bot - yOf(pT, 0));
+
+    hline(pT, udc, P.danger, 1.3);
+    Viz.text(ctx, `${udc}V (V+)`, px0 - 6, yOf(pT, udc), { palette: P, color: P.danger, size: 10.5, mono: true, align: 'right' });
+    hline(pT, 0, P.muted, 1.3);
+    Viz.text(ctx, '0V (V−)', px0 - 6, yOf(pT, 0), { palette: P, color: P.muted, size: 10.5, mono: true, align: 'right' });
+    hline(pT, HALF, P.grid, 1.1, [4, 4]);
+    Viz.text(ctx, `${HALF}V`, px0 - 6, yOf(pT, HALF), { palette: P, color: P.muted, size: 10, mono: true, align: 'right' });
+
     if (showOrig) for (let ph = 0; ph < 3; ph++) drawArr(orig[ph], pT, PCOL[ph], 1.3, [5, 4], 0.55);
-    for (let ph = 0; ph < 3; ph++) drawArr(shift[ph], pT, PCOL[ph], 2);
-    drawArr(nArr, pT, COL.warn, 2.6);
-    label(ctx, '浮动中点 n = 12V + k', px1 - 6, yOf(pT, nArr[0]) - 12, COL.warn, 11.5, 'right');
-    label(ctx, '① 端电压视角（桥臂中点对 V−）· 实线 = 平移 k 后', px0 + 6, pT.top + 4, COL.white, 12.5, 'left');
-    if (showOrig) label(ctx, '虚线 = 原始目标（会越界）', px1 - 6, pT.top + 4, COL.dim, 11, 'right');
-    /* k 标注：12V 与 n 之间的小括号 */
+    for (let ph = 0; ph < 3; ph++) drawArr(shift[ph], pT, PCOL[ph], 2.2);
+    drawArr(nArr, pT, P.warn, 2.6);
+
+    Viz.text(ctx, `① ${udc}V 端电压视角（实线 = 平移 k 塞入 0~${udc}V${isOver ? ' · ⚠ 已触轨削顶' : ''}）`, px0 + 6, pT.top - 11, {
+      palette: P, color: isOver ? P.danger : P.text, size: 12, bold: true
+    });
+    Viz.text(ctx, `浮动中点 n = ${HALF}V + k`, px1 - 6, yOf(pT, nArr[N]) - 12, {
+      palette: P, color: P.warn, size: 11, bold: true, align: 'right'
+    });
     const yA = yOf(pT, HALF), yB = yOf(pT, HALF + kNow);
-    ctx.strokeStyle = COL.warn; ctx.lineWidth = 1.4;
-    ctx.beginPath(); ctx.moveTo(px0 + 3, yA); ctx.lineTo(px0 + 3, yB); ctx.stroke();
-    label(ctx, `k=${kNow >= 0 ? '+' : ''}${kNow.toFixed(2)}V`, px0 + 11, (yA + yB) / 2, COL.warn, 11, 'left');
+    ctx.strokeStyle = P.warn; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(px0 + 4, yA); ctx.lineTo(px0 + 4, yB); ctx.stroke();
+    Viz.draw.badge(ctx, px0 + 12, (yA + yB) * 0.5, `k=${Viz.fmt(kNow, 2, true)}V`, P.hudBg, {
+      palette: P, align: 'left', textColor: P.warn, border: P.hudBorder, mono: true, fontSize: 10.5, radius: 5
+    });
 
     /* ---- ② 相电压面板 ---- */
-    const pP = P.ph;
-    hline(pP, 0, COL.grid, 1);
-    hline(pP, PHMAX, COL.dim, 1, [4, 4]); hline(pP, -PHMAX, COL.dim, 1, [4, 4]);
-    label(ctx, '±13.86V（满调制 = 24/√3）', px1 - 6, yOf(pP, PHMAX) - 9, COL.dim, 10.5, 'right');
-    for (let ph = 0; ph < 3; ph++) drawArr(phV[ph], pP, PCOL[ph], 2);
-    label(ctx, '② 相电压 = 端电压 − 浮动中点 → k 被吃掉，仍是纯正弦', px0 + 6, pP.top + 4, COL.white, 12.5, 'left');
+    const pP = panels.ph;
+    Viz.draw.grid(ctx, { x: px0, y: pP.top, w: px1 - px0, h: pP.bot - pP.top }, {
+      palette: P, xSteps: 4, ySteps: 4, subDiv: 2, fill: true, showTicks: false
+    });
+    hline(pP, 0, vAlpha(P.text, 0.35), 1.1);
+    hline(pP, PHMAX, P.accent, 1.1, [4, 4]);
+    hline(pP, -PHMAX, P.accent, 1.1, [4, 4]);
+    Viz.text(ctx, `+${PHMAX.toFixed(1)}V`, px0 - 6, yOf(pP, PHMAX), { palette: P, color: P.accent, size: 9.5, mono: true, align: 'right' });
+    Viz.text(ctx, `-${PHMAX.toFixed(1)}V`, px0 - 6, yOf(pP, -PHMAX), { palette: P, color: P.accent, size: 9.5, mono: true, align: 'right' });
+
+    if (isOver) {
+      for (let ph = 0; ph < 3; ph++) drawArr(phIdeal[ph], pP, PCOL[ph], 1.1, [3, 3], 0.4);
+    }
+    for (let ph = 0; ph < 3; ph++) drawArr(phV[ph], pP, PCOL[ph], 2.1);
+    Viz.text(ctx, isOver
+      ? `② 相电压 = 端电压 − 中点 · ⚠ 过调制削顶畸变（虚线 = 理想正弦）`
+      : `② 相电压 = 端电压 − 浮动中点 → k 被完全抵消，纯正弦（上限 ±${PHMAX.toFixed(2)}V）`,
+      px0 + 6, pP.top - 11, { palette: P, color: isOver ? P.warn : P.text, size: 12, bold: true });
 
     /* ---- ③ 占空比面板 ---- */
-    const pD = P.duty;
-    hline(pD, 0, COL.dim, 1); hline(pD, 1, COL.dim, 1);
-    label(ctx, '1.0', px0 - 8, yOf(pD, 1), COL.dim, 10.5, 'right');
-    label(ctx, '0', px0 - 8, yOf(pD, 0), COL.dim, 10.5, 'right');
-    hline(pD, 0.5, COL.grid, 1, [4, 4]);
-    const cmArr = kArr.map(k => 0.5 + k / UDC);
-    drawArr(cmArr, pD, COL.white, 1.4, [5, 4]);
-    for (let ph = 0; ph < 3; ph++) drawArr(dut[ph], pD, PCOL[ph], 2);
-    label(ctx, '③ 占空比 = 端电压 / 24V · 白虚线 = 共模 0.5 + k/24', px0 + 6, pD.top + 4, COL.white, 12.5, 'left');
+    const pD = panels.duty;
+    Viz.draw.grid(ctx, { x: px0, y: pD.top, w: px1 - px0, h: pD.bot - pD.top }, {
+      palette: P, xSteps: 4, ySteps: 2, subDiv: 2, fill: true, showTicks: false
+    });
+    hline(pD, 1, P.danger, 1); hline(pD, 0, P.muted, 1); hline(pD, 0.5, P.grid, 1, [4, 4]);
+    Viz.text(ctx, '1.0', px0 - 6, yOf(pD, 1), { palette: P, color: P.muted, size: 10, mono: true, align: 'right' });
+    Viz.text(ctx, '0.5', px0 - 6, yOf(pD, 0.5), { palette: P, color: P.muted, size: 10, mono: true, align: 'right' });
+    Viz.text(ctx, '0.0', px0 - 6, yOf(pD, 0), { palette: P, color: P.muted, size: 10, mono: true, align: 'right' });
+
+    const cmArr = nArr.map(nv => nv / udc);
+    drawArr(cmArr, pD, P.text, 1.5, [5, 4], 0.78);
+    for (let ph = 0; ph < 3; ph++) drawArr(dut[ph], pD, PCOL[ph], 2.1);
+    Viz.text(ctx, `③ 占空比 = 端电压 / ${udc}V（马鞍波 · 虚线 = 共模 0.5 + k/${udc}）`, px0 + 6, pD.top - 11, {
+      palette: P, color: P.text, size: 12, bold: true
+    });
 
     /* ---- “现在”竖线 + 角度刻度 ---- */
-    vline(px0, P.term.top, P.duty.bot, COL.dim);
-    label(ctx, '现在', px0, P.duty.bot + 11, COL.dim, 10.5);
-    for (const d of [90, 180, 270, 360]) {
-      label(ctx, `+${d}°`, xOf(d / 360), P.duty.bot + 11, COL.dim, 10);
-    }
-
-    /* ---- 读数 ---- */
-    const dNow = [dut[0][0], dut[1][0], dut[2][0]];
-    readout.textContent =
-      `θ=${Math.round(tDeg) % 360}°  m=${m.toFixed(2)} → A=${A.toFixed(2)}V  ` +
-      `k=${kNow >= 0 ? '+' : ''}${kNow.toFixed(2)}V  n=${(HALF + kNow).toFixed(2)}V  ` +
-      `D = ${dNow.map(d => d.toFixed(2)).join(' / ')}`;
-  }
-
-  function tick() {
-    if (player.playing) tDeg = (tDeg + (+spdSlider.value)) % 360;
-    draw(); requestAnimationFrame(tick);
-  }
-  modSlider.addEventListener('input', draw);
-  spdSlider.addEventListener('input', draw);
-  origBtn.addEventListener('click', draw);
-  document.addEventListener('canvas-theme-change', draw);
-  document.addEventListener('canvas-redraw', draw);   // 画布重回视口时 perf.js 广播，补画一帧
-  tick();
-})();
-
-/* ============================================================
-   图 6-1：编码器对齐示意（静态图）—— 强吸到电角度 0，读出 offset
-   ============================================================ */
-(function alignViz() {
-  const cv = setupCanvas('cv-align');
-  if (!cv) return;
-  const { ctx, w, h } = cv;
-  const PC = [COL.a, COL.b, COL.c];
-
-  function draw() {
-    ctx.clearRect(0, 0, w, h);
-
-    /* ---------- 左：电机截面，转子被吸到 A 相轴线 ---------- */
-    const mx = 195, my = 162, R = 104;
-    label(ctx, '① 开环强吸：θe = 0，i_d ≈ 30% 额定', 20, 22, COL.white, 13.5, 'left');
-    ctx.strokeStyle = COL.dim; ctx.lineWidth = 16;
-    ctx.beginPath(); ctx.arc(mx, my, R, 0, TAU); ctx.stroke();
-    for (let ph = 0; ph < 3; ph++) {
-      const a = ph * 120 * Math.PI / 180;
-      const cx = mx + Math.cos(a) * R, cy = my - Math.sin(a) * R;
-      ctx.fillStyle = PC[ph];
-      ctx.beginPath(); ctx.arc(cx, cy, 10, 0, TAU); ctx.fill();
-      label(ctx, 'ABC'[ph], cx, cy, '#fff', 11);
-    }
-    ctx.strokeStyle = COL.grid; ctx.lineWidth = 1.2; ctx.setLineDash([5, 4]);
-    ctx.beginPath(); ctx.moveTo(mx - R - 26, my); ctx.lineTo(mx + R + 26, my); ctx.stroke();
+    ctx.strokeStyle = vAlpha(P.text, 0.5); ctx.lineWidth = 1.2; ctx.setLineDash([4, 3]);
+    ctx.beginPath(); ctx.moveTo(px0, pT.top); ctx.lineTo(px0, pD.bot); ctx.stroke();
     ctx.setLineDash([]);
-    arrow(ctx, mx + R - 6, my, mx + R + 26, my, COL.a, 2, 7);
-    label(ctx, 'A 相轴线（电角度 0）', mx + R + 32, my + 30, COL.dim, 11.5, 'left');
-    ctx.fillStyle = COL.boxFill;
-    ctx.beginPath(); ctx.arc(mx, my, 52, 0, TAU); ctx.fill();
-    ctx.fillStyle = COL.a;
-    ctx.beginPath(); ctx.arc(mx, my, 40, -Math.PI / 2, Math.PI / 2); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = COL.c;
-    ctx.beginPath(); ctx.arc(mx, my, 40, Math.PI / 2, 3 * Math.PI / 2); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = COL.dim; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.arc(mx, my, 52, 0, TAU); ctx.stroke();
-    label(ctx, 'N', mx + 26, my, '#fff', 13);
-    label(ctx, 'S', mx - 26, my, '#fff', 13);
-    label(ctx, '转子 d 轴（N 极）被吸到 A 相轴线', mx, my + R + 34, COL.accent, 12);
+    Viz.text(ctx, '现在', px0, pD.bot + 14, { palette: P, color: P.accent, size: 10.5, bold: true, align: 'center' });
+    [90, 180, 270, 360].forEach(d => {
+      Viz.text(ctx, `+${d}°`, xOf(d / 360), pD.bot + 14, { palette: P, color: P.muted, size: 10, mono: true, align: 'center' });
+    });
 
-    /* ---------- 右：编码器刻度盘，吸稳瞬间读 350° ---------- */
-    const ex = 615, ey = 162, r = 104;
-    label(ctx, '② 吸稳瞬间读 MT6701：offset = 350°', 470, 22, COL.white, 13.5, 'left');
-    ctx.strokeStyle = COL.dim; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(ex, ey, r, 0, TAU); ctx.stroke();
-    for (let d = 0; d < 360; d += 30) {
-      const a = d * Math.PI / 180;
-      ctx.strokeStyle = COL.dim; ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(ex + Math.cos(a) * (r - 9), ey - Math.sin(a) * (r - 9));
-      ctx.lineTo(ex + Math.cos(a) * r, ey - Math.sin(a) * r);
-      ctx.stroke();
-      if (d % 90 === 0) label(ctx, d + '°', ex + Math.cos(a) * (r + 18), ey - Math.sin(a) * (r + 18), COL.dim, 11);
+    const dNow = [dut[0][0], dut[1][0], dut[2][0]];
+    if (readout) {
+      readout.textContent = `Udc=${udc}V  θ=${Math.round(tDeg) % 360}°  m=${m.toFixed(2)} → A=${A.toFixed(2)}V  k=${Viz.fmt(kNow, 2, true)}V  n=${(HALF + kNow).toFixed(2)}V  D=(${dNow.map(d => d.toFixed(2)).join('/')})${isOver ? '  ⚠ 过调制削顶' : ''}`;
     }
-    ctx.fillStyle = COL.accent;
-    ctx.beginPath(); ctx.arc(ex + r, ey, 5, 0, TAU); ctx.fill();
-    label(ctx, '对齐点(0°)', ex + r - 42, ey + 40, COL.accent, 11);
-    const na = 350 * Math.PI / 180;
-    ctx.strokeStyle = COL.warn; ctx.lineWidth = 3.5;
-    ctx.beginPath(); ctx.moveTo(ex, ey);
-    ctx.lineTo(ex + Math.cos(na) * (r - 18), ey - Math.sin(na) * (r - 18)); ctx.stroke();
-    ctx.fillStyle = COL.warn;
-    ctx.beginPath(); ctx.arc(ex, ey, 5, 0, TAU); ctx.fill();
-    label(ctx, '350°', ex + Math.cos(na) * (r - 36), ey - Math.sin(na) * (r - 36) - 16, COL.warn, 12.5);
-
-    /* ---------- 底部公式 ---------- */
-    label(ctx, '之后每次：θe = dir × (θenc − 350°) × p　（例：θenc=10°, dir=+1, p=7 → (10−350) mod 360 = 20° → θe = 140°）',
-      w / 2, h - 12, COL.accent, 12);
   }
 
-  draw();
-  document.addEventListener('canvas-theme-change', draw);
-  document.addEventListener('canvas-redraw', draw);   // 画布重回视口时 perf.js 广播，补画一帧
+  const loop = Viz.createLoop('cv-24v', {
+    playing: false,
+    playBtn: 'btn-24v-play',
+    onFrame(dt) {
+      if (dt > 0) {
+        const spd = spdSlider ? +spdSlider.value : 4;
+        tDeg = (tDeg + spd * 24 * dt) % 360;
+      }
+      render();
+    },
+    onReset() {
+      tDeg = 20; showOrig = true; udc = 24;
+      if (modSlider) modSlider.value = '80';
+      if (spdSlider) spdSlider.value = '4';
+      if (origBtn) { origBtn.classList.add('active'); origBtn.textContent = '✓ 原始目标电压（虚线）'; }
+      if (busBar) busBar.setActive('24');
+      if (modBar) modBar.setActive('m80');
+    }
+  });
+
+  if (origBtn) {
+    origBtn.classList.add('active');
+    origBtn.addEventListener('click', () => {
+      showOrig = !showOrig;
+      origBtn.classList.toggle('active', showOrig);
+      origBtn.textContent = showOrig ? '✓ 原始目标电压（虚线）' : '显示原始目标电压';
+      loop.markDirty();
+    });
+  }
+  if (modSlider) modSlider.addEventListener('input', () => { if (modBar) modBar.clearActive(); loop.markDirty(); });
+  if (spdSlider) spdSlider.addEventListener('input', () => loop.markDirty());
+
+  if (controls) addResetButton(controls, () => loop.reset());
+  const busBar = controls ? addPresetBar(controls, '母线电压 Udc', [
+    { key: '12', label: '12 V' },
+    { key: '24', label: '24 V (4310)' },
+    { key: '48', label: '48 V' }
+  ], (key) => {
+    udc = +key;
+    loop.markDirty();
+  }, '24') : null;
+
+  const modBar = controls ? addPresetBar(controls, '调制度预设', [
+    { key: 'm80', label: '常规 m=0.80' },
+    { key: 'm100', label: '满调制 m=1.00' },
+    { key: 'm115', label: '过调制削顶 m=1.15' }
+  ], (key) => {
+    if (modSlider) modSlider.value = key === 'm80' ? '80' : (key === 'm100' ? '100' : '115');
+    loop.markDirty();
+  }, 'm80') : null;
 })();
 
 /* ============================================================
-   图 5-1：FOC 控制框图（整洁正交布线版）
-   布局：前向通路在上方一排；反馈行（编码器/Clarke/Park）在下方；
-   θ_e 走顶部虚线干道，ω / ia,ib 走底部干道，仅一处跨越（跳线弧）。
+   图 5-1：FOC 控制框图 → 升级为「一个控制周期 8 步信号流交互动画」
    ============================================================ */
 (function blockDiagram() {
   const cv = setupCanvas('cv-block-diagram');
   if (!cv) return;
   const { ctx, w, h } = cv;
+  const block = cv.cv.closest('.viz-block');
 
-  /* ---------- 基础图元 ---------- */
-  function box(x, y, bw, bh, txt, color, sub = '') {
-    ctx.fillStyle = COL.boxFill;
-    ctx.strokeStyle = color; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.roundRect(x, y, bw, bh, 8); ctx.fill(); ctx.stroke();
-    label(ctx, txt, x + bw / 2, y + bh / 2 - (sub ? 8 : 0), color, 14);
-    if (sub) label(ctx, sub, x + bw / 2, y + bh / 2 + 12, COL.dim, 10.5);
+  // 8 步控制周期元数据（20 kHz / 50 µs 预算）
+  const STEPS = [
+    {
+      idx: 1, short: '① ADC', title: '步骤 1/8 · ADC 注入同步采样',
+      us: 2.2, formula: 'i_c = −(i_a + i_b)   [TIM1 CH4 硬件触发双 ADC 注入采样]',
+      boxes: ['pmsm'], wires: ['iaib']
+    },
+    {
+      idx: 2, short: '② Clarke', title: '步骤 2/8 · Clarke 变换 (abc → αβ)',
+      us: 0.8, formula: 'i_α = i_a,   i_β = (i_a + 2·i_b) / √3',
+      boxes: ['clarke'], wires: ['cl_pk']
+    },
+    {
+      idx: 3, short: '③ Park', title: '步骤 3/8 · Park 变换 (αβ → dq)',
+      us: 1.5, formula: 'i_d = i_α cosθ_e + i_β sinθ_e,   i_q = −i_α sinθ_e + i_β cosθ_e',
+      boxes: ['park'], wires: ['pk_s2', 'th_pk']
+    },
+    {
+      idx: 4, short: '④ 双环 PI', title: '步骤 4/8 · 速度环 + 电流环 PI & 前馈解耦',
+      us: 3.6, formula: 'i_q* = PI_ω(ω*−ω);   u_d = PI_d − ω_e L_q i_q,   u_q = PI_q + ω_e(L_d i_d + ψ_f)',
+      boxes: ['s1', 'spdpi', 's2', 'curpi'], wires: ['ref_s1', 's1_sp', 'sp_s2', 's2_cp', 'cp_ipk']
+    },
+    {
+      idx: 5, short: '⑤ 反Park', title: '步骤 5/8 · 反 Park 变换 (dq → αβ)',
+      us: 1.4, formula: 'u_α = u_d cosθ_e − u_q sinθ_e,   u_β = u_d sinθ_e + u_q cosθ_e',
+      boxes: ['ipark'], wires: ['ipk_sv', 'th_ipk']
+    },
+    {
+      idx: 6, short: '⑥ SVPWM', title: '步骤 6/8 · SVPWM 零序注入调制',
+      us: 2.4, formula: 'D_x = (v_x − v_mid)/U_dc + 0.5   → 写入 TIM1 CCR1/2/3',
+      boxes: ['svpwm'], wires: ['sv_pm']
+    },
+    {
+      idx: 7, short: '⑦ 逆变+电机', title: '步骤 7/8 · 三相逆变桥 + PMSM 产生转矩',
+      us: 36.0, formula: 'T_e = 1.5·p·ψ_f·i_q,   J·dω/dt = T_e − T_L − B·ω   [50 µs PWM 作用]',
+      boxes: ['pmsm'], wires: ['pm_out', 'pm_enc']
+    },
+    {
+      idx: 8, short: '⑧ 编码器反馈', title: '步骤 8/8 · 编码器/观测器更新 θ_e 与 ω',
+      us: 2.1, formula: 'θ_e = p·(θ_m − θ_off),   ω = dθ_m/dt (或 SMO+PLL 观测)',
+      boxes: ['enc'], wires: ['th_top', 'w_fb']
+    }
+  ];
+
+  // 动态创建 .viz-controls 工具条
+  let controls = block ? block.querySelector('.viz-controls') : null;
+  if (block && !controls) {
+    controls = uiEl('div', { class: 'viz-controls' });
+    const caption = block.querySelector('.viz-caption');
+    if (caption) block.insertBefore(controls, caption);
+    else block.appendChild(controls);
   }
-  function sumPoint(x, y, color) {
-    ctx.strokeStyle = color; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(x, y, 12, 0, TAU); ctx.stroke();
-    label(ctx, 'Σ', x, y + 1, color, 14);
+  const playBtn = controls ? uiEl('button', { type: 'button', class: 'btn', id: 'btn-bd-play', text: '▶ 播放周期' }) : null;
+  const stepBtn = controls ? uiEl('button', { type: 'button', class: 'btn btn-ghost', text: '⏭ 下一步' }) : null;
+  const readout = controls ? uiEl('span', { class: 'readout', id: 'bd-readout' }) : null;
+  if (controls) {
+    controls.appendChild(playBtn);
+    controls.appendChild(stepBtn);
+    controls.appendChild(readout);
   }
-  function poly(pts, color, width = 1.8, dash = null) {
-    ctx.strokeStyle = color; ctx.lineWidth = width;
-    if (dash) ctx.setLineDash(dash);
+
+  let stepIdx = 0;   // 0..7
+  let phase = 0.55;  // 0..1 粒子在当前步连线上的位置
+
+  function drawAnimatedWire(pts, col, active, dashed, P) {
+    ctx.save();
+    ctx.strokeStyle = active ? col : vAlpha(col, 0.45);
+    ctx.lineWidth = active ? 2.6 : 1.6;
+    if (dashed) ctx.setLineDash([5, 4]);
+    if (active && Viz.isDark()) {
+      ctx.shadowColor = vAlpha(col, 0.55);
+      ctx.shadowBlur = 8;
+    }
     ctx.beginPath();
     pts.forEach((p, i) => i === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1]));
     ctx.stroke();
     ctx.setLineDash([]);
-  }
-  function dot(x, y, color) {
-    ctx.fillStyle = color;
-    ctx.beginPath(); ctx.arc(x, y, 3, 0, TAU); ctx.fill();
-  }
-  /* 竖线在 (x,y) 处的跳线弧（向右凸） */
-  function hopV(x, y, color) {
-    ctx.strokeStyle = color; ctx.lineWidth = 1.6;
-    ctx.beginPath(); ctx.arc(x, y, 7, -Math.PI / 2, Math.PI / 2); ctx.stroke();
-  }
+    ctx.shadowBlur = 0;
 
-  function draw() {
-    ctx.clearRect(0, 0, w, h);
+    // 末端箭头
+    const n = pts.length;
+    if (n >= 2) {
+      const a = pts[n - 2], b = pts[n - 1];
+      const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      const hd = active ? 8 : 6.5;
+      ctx.fillStyle = active ? col : vAlpha(col, 0.55);
+      ctx.beginPath();
+      ctx.moveTo(b[0], b[1]);
+      ctx.lineTo(b[0] - hd * Math.cos(ang - 0.45), b[1] - hd * Math.sin(ang - 0.45));
+      ctx.lineTo(b[0] - hd * Math.cos(ang + 0.45), b[1] - hd * Math.sin(ang + 0.45));
+      ctx.closePath(); ctx.fill();
+    }
 
-    /* ===== 布局常量 ===== */
-    const my = 92, bh = 48, by = my - bh / 2;        // 前向通路
-    const fy = 272, fh = 44, ftop = fy - fh / 2;     // 反馈行
-    const spd = COL.warn, cur = COL.accent, plant = '#e67e22', fb = COL.fb;
-
-    /* ===== 分组标注 ===== */
-    label(ctx, '外环：速度环', 144, 30, spd, 13);
-    label(ctx, '内环：电流环（dq 解耦）', 420, 30, cur, 13);
-
-    /* ===== 前向通路 ===== */
-    sumPoint(74, my, spd);                       // Σ1
-    box(98, by, 92, bh, '速度 PI', spd, '外环');
-    sumPoint(236, my, cur);                      // Σ2
-    box(260, by, 92, bh, '电流 PI', cur, 'id / iq 双环');
-    box(396, by, 92, bh, '反 Park', cur, 'dq → αβ');
-    box(532, by, 92, bh, 'SVPWM', cur, '逆变器驱动');
-    box(668, by, 92, bh, 'PMSM', plant, '电机本体');
-
-    // 前向连线与信号名
-    arrow(ctx, 34, my, 60, my, spd, 2.2, 8);
-    label(ctx, 'ω_ref', 44, my - 32, spd, 12);   // 抬高到与其它信号名同一水平线，避开 Σ1 的「+」号
-    arrow(ctx, 86, my, 98, my, spd, 2.2, 8);
-    arrow(ctx, 190, my, 222, my, spd, 2.2, 8);
-    label(ctx, 'i_q_ref', 206, my - 32, spd, 11.5);
-    arrow(ctx, 248, my, 260, my, cur, 2.2, 8);
-    arrow(ctx, 352, my, 396, my, cur, 2.2, 8);
-    label(ctx, 'u_d, u_q', 374, my - 32, cur, 11.5);
-    arrow(ctx, 488, my, 532, my, cur, 2.2, 8);
-    label(ctx, 'u_α, u_β', 510, my - 32, cur, 11.5);
-    arrow(ctx, 624, my, 668, my, cur, 2.2, 8);
-    label(ctx, '三相 PWM', 640, my - 32, cur, 11.5, 'right');
-    arrow(ctx, 760, my, 812, my, plant, 2.2, 8);
-    label(ctx, '转速输出', 786, my + 20, COL.dim, 11);
-
-    // 求和点 +/- 标记
-    label(ctx, '+', 56, my - 14, spd, 13);
-    label(ctx, '−', 88, my + 15, spd, 14);
-    label(ctx, '+', 218, my - 14, cur, 13);
-    label(ctx, '−', 250, my + 15, cur, 14);
-
-    /* ===== 反馈行 ===== */
-    box(690, ftop, 146, fh, '编码器/观测器', spd, 'θ_e, ω');
-    box(396, ftop, 92, fh, 'Clarke', cur, 'abc → αβ');
-    box(532, ftop, 92, fh, 'Park', cur, 'αβ → dq');
-
-    /* ===== 反馈连线 ===== */
-    // 1) i_a,i_b：电机 → 底部干道 → Clarke 底
-    poly([[680, by + bh], [680, 318], [442, 318], [442, ftop + fh + 10]], fb);
-    arrow(ctx, 442, ftop + fh + 10, 442, ftop + fh + 1, fb, 1.8, 7);
-    label(ctx, 'i_a, i_b', 560, 310, fb, 11.5);
-    // 2) 轴位置：电机 → 编码器
-    poly([[738, by + bh], [738, ftop - 10]], fb);
-    arrow(ctx, 738, ftop - 10, 738, ftop - 1, fb, 1.8, 7);
-    label(ctx, 'θ_m', 756, 180, fb, 11);
-    // 3) Clarke → Park
-    arrow(ctx, 488, fy, 532, fy, cur, 2, 7);
-    // 4) i_d,i_q：Park 顶 → Σ2 底
-    poly([[578, ftop], [578, 164], [236, 164], [236, my + 24]], fb);
-    arrow(ctx, 236, my + 24, 236, my + 14, fb, 1.8, 7);
-    label(ctx, 'i_d, i_q', 410, 156, fb, 11.5);
-    // 5) θ_e（虚线）：编码器右侧 → 顶部干道 → 反Park 顶 / Park 右
-    poly([[836, fy], [866, fy], [866, 38], [442, 38]], fb, 1.5, [5, 4]);
-    arrow(ctx, 442, 38, 442, by - 2, fb, 1.5, 7);
-    dot(656, 38, fb);
-    poly([[656, 38], [656, my - 15]], fb, 1.5, [5, 4]);
-    hopV(656, my, fb);                    // 跨越三相 PWM 连线
-    poly([[656, my + 15], [656, fy], [632, fy]], fb, 1.5, [5, 4]);
-    arrow(ctx, 632, fy, 625, fy, fb, 1.5, 6);
-    label(ctx, 'θ_e', 762, 30, fb, 12);
-    // 6) ω：编码器底 → 底部干道 → Σ1 底
-    poly([[763, ftop + fh], [763, 330], [74, 330], [74, my + 24]], fb);
-    arrow(ctx, 74, my + 24, 74, my + 14, fb, 1.8, 7);
-    label(ctx, 'ω 速度反馈', 180, 346, fb, 11.5);
+    // 激活态发光流动粒子
+    if (active) {
+      const total = pathLen(pts);
+      for (let k = 0; k < 2; k++) {
+        const u = (phase + k * 0.5) % 1;
+        const pt = pathPoint(pts, u * total);
+        ctx.fillStyle = vAlpha(col, 0.32);
+        ctx.beginPath(); ctx.arc(pt.x, pt.y, 7.5, 0, TAU); ctx.fill();
+        ctx.fillStyle = P.text;
+        ctx.beginPath(); ctx.arc(pt.x, pt.y, 3.2, 0, TAU); ctx.fill();
+      }
+    }
+    ctx.restore();
   }
 
-  draw();
-  document.addEventListener('canvas-theme-change', draw);
-  document.addEventListener('canvas-redraw', draw);   // 画布重回视口时 perf.js 广播，补画一帧
+  function render() {
+    const P = beginCanvasFrame(ctx, w, h, true);
+    const st = STEPS[stepIdx];
+    const hasBox = k => st.boxes.indexOf(k) >= 0;
+    const hasWire = k => st.wires.indexOf(k) >= 0;
+
+    const my = 86, bh = 44, by = my - bh / 2;
+    const fy = 218, fh = 42, ftop = fy - fh / 2;
+    const spdCol = P.warn, curCol = P.accent, plantCol = P.a, fbCol = P.fb;
+
+    Viz.text(ctx, '外环：速度环', 142, 22, { palette: P, color: spdCol, size: 12, bold: true, align: 'center' });
+    Viz.text(ctx, '内环：电流环 (dq 解耦 · 20 kHz ISR)', 430, 22, { palette: P, color: curCol, size: 12, bold: true, align: 'center' });
+
+    function drawBox(id, x, y, bw, h0, txt, col, sub) {
+      const active = hasBox(id);
+      ctx.save();
+      if (active) {
+        ctx.shadowColor = vAlpha(col, Viz.isDark() ? 0.55 : 0.28);
+        ctx.shadowBlur = 14;
+      }
+      Viz.roundRectPath(ctx, x, y, bw, h0, 8);
+      ctx.fillStyle = active ? vAlpha(col, Viz.isDark() ? 0.24 : 0.16) : P.boxFill;
+      ctx.fill();
+      ctx.lineWidth = active ? 2.6 : 1.6;
+      ctx.strokeStyle = active ? col : vAlpha(col, 0.65);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      Viz.text(ctx, txt, x + bw / 2, y + h0 / 2 - (sub ? 7 : 0), { palette: P, color: active ? P.text : col, size: 13, bold: true, align: 'center' });
+      if (sub) Viz.text(ctx, sub, x + bw / 2, y + h0 / 2 + 11, { palette: P, color: P.muted, size: 10, align: 'center' });
+      ctx.restore();
+    }
+
+    function drawSum(id, x, y, col) {
+      const active = hasBox(id);
+      ctx.save();
+      ctx.fillStyle = active ? vAlpha(col, 0.25) : P.boxFill;
+      ctx.strokeStyle = col; ctx.lineWidth = active ? 2.4 : 1.7;
+      ctx.beginPath(); ctx.arc(x, y, 12, 0, TAU); ctx.fill(); ctx.stroke();
+      Viz.text(ctx, 'Σ', x, y + 0.5, { palette: P, color: active ? P.text : col, size: 13, bold: true, align: 'center' });
+      ctx.restore();
+    }
+
+    // 1. 连线（先画线，再盖模块框）
+    drawAnimatedWire([[26, my], [62, my]], spdCol, hasWire('ref_s1'), false, P);
+    drawAnimatedWire([[86, my], [98, my]], spdCol, hasWire('s1_sp'), false, P);
+    drawAnimatedWire([[190, my], [224, my]], spdCol, hasWire('sp_s2'), false, P);
+    drawAnimatedWire([[248, my], [260, my]], curCol, hasWire('s2_cp'), false, P);
+    drawAnimatedWire([[352, my], [396, my]], curCol, hasWire('cp_ipk'), false, P);
+    drawAnimatedWire([[488, my], [532, my]], curCol, hasWire('ipk_sv'), false, P);
+    drawAnimatedWire([[624, my], [668, my]], curCol, hasWire('sv_pm'), false, P);
+    drawAnimatedWire([[760, my], [826, my]], plantCol, hasWire('pm_out'), false, P);
+
+    // 反馈连线
+    drawAnimatedWire([[686, by + bh], [686, 266], [442, 266], [442, ftop + fh]], fbCol, hasWire('iaib'), false, P);
+    drawAnimatedWire([[738, by + bh], [738, ftop]], fbCol, hasWire('pm_enc'), false, P);
+    drawAnimatedWire([[488, fy], [532, fy]], curCol, hasWire('cl_pk'), false, P);
+    drawAnimatedWire([[578, ftop], [578, 148], [236, 148], [236, my + 12]], curCol, hasWire('pk_s2'), false, P);
+    drawAnimatedWire([[836, fy], [872, fy], [872, 36], [442, 36], [442, by]], P.cyan, hasWire('th_top') || hasWire('th_ipk'), true, P);
+    drawAnimatedWire([[654, 36], [654, fy], [624, fy]], P.cyan, hasWire('th_top') || hasWire('th_pk'), true, P);
+    drawAnimatedWire([[763, ftop + fh], [763, 278], [74, 278], [74, my + 12]], spdCol, hasWire('w_fb'), false, P);
+
+    // 节点圆点
+    ctx.fillStyle = P.cyan; ctx.beginPath(); ctx.arc(654, 36, 3.2, 0, TAU); ctx.fill();
+
+    // 2. 前向模块与反馈模块
+    drawSum('s1', 74, my, spdCol);
+    drawBox('spdpi', 98, by, 92, bh, '速度 PI', spdCol, '外环');
+    drawSum('s2', 236, my, curCol);
+    drawBox('curpi', 260, by, 92, bh, '电流 PI', curCol, 'id / iq 双环');
+    drawBox('ipark', 396, by, 92, bh, '反 Park', curCol, 'dq → αβ');
+    drawBox('svpwm', 532, by, 92, bh, 'SVPWM', curCol, '逆变器驱动');
+    drawBox('pmsm', 668, by, 92, bh, 'PMSM', plantCol, '逆变桥 + 电机');
+
+    drawBox('clarke', 396, ftop, 92, fh, 'Clarke', curCol, 'abc → αβ');
+    drawBox('park', 532, ftop, 92, fh, 'Park', curCol, 'αβ → dq');
+    drawBox('enc', 690, ftop, 146, fh, '编码器 / 观测器', spdCol, 'θ_e, ω');
+
+    // 信号标签
+    Viz.text(ctx, 'ω*', 42, my - 15, { palette: P, color: spdCol, size: 11, bold: true, align: 'center' });
+    Viz.text(ctx, 'i_q*', 207, my - 15, { palette: P, color: spdCol, size: 11, bold: true, align: 'center' });
+    Viz.text(ctx, 'u_d,u_q', 374, my - 15, { palette: P, color: curCol, size: 10.5, align: 'center' });
+    Viz.text(ctx, 'u_α,u_β', 510, my - 15, { palette: P, color: curCol, size: 10.5, align: 'center' });
+    Viz.text(ctx, 'PWM', 646, my - 15, { palette: P, color: curCol, size: 10.5, align: 'center' });
+    Viz.text(ctx, '转速 ω', 810, my + 16, { palette: P, color: P.muted, size: 10.5, align: 'center' });
+    Viz.text(ctx, 'i_a, i_b (ADC)', 564, 258, { palette: P, color: P.muted, size: 10.5, align: 'center' });
+    Viz.text(ctx, 'θ_m', 754, 152, { palette: P, color: P.muted, size: 10.5, align: 'left' });
+    Viz.text(ctx, 'i_d, i_q 反馈', 404, 140, { palette: P, color: curCol, size: 10.5, align: 'center' });
+    Viz.text(ctx, 'θ_e (电角度)', 768, 28, { palette: P, color: P.cyan, size: 10.5, bold: true, align: 'center' });
+    Viz.text(ctx, 'ω 速度反馈', 210, 270, { palette: P, color: spdCol, size: 10.5, align: 'center' });
+
+    // 求和点 +/-
+    Viz.text(ctx, '+', 57, my - 12, { palette: P, color: spdCol, size: 11.5, bold: true, align: 'center' });
+    Viz.text(ctx, '−', 86, my + 14, { palette: P, color: spdCol, size: 12, bold: true, align: 'center' });
+    Viz.text(ctx, '+', 219, my - 12, { palette: P, color: curCol, size: 11.5, bold: true, align: 'center' });
+    Viz.text(ctx, '−', 248, my + 14, { palette: P, color: curCol, size: 12, bold: true, align: 'center' });
+
+    /* ---------- 底部 20 kHz 控制周期 HUD 遥测条 ---------- */
+    const hudY = 294, hudH = 58;
+    Viz.roundRectPath(ctx, 14, hudY, w - 28, hudH, 10);
+    ctx.fillStyle = P.hudBg; ctx.fill();
+    ctx.strokeStyle = P.hudBorder; ctx.lineWidth = 1; ctx.stroke();
+
+    Viz.draw.badge(ctx, 26, hudY + 18, st.title, P.accent, { palette: P, align: 'left', fontSize: 11, radius: 6 });
+    Viz.text(ctx, st.formula, 26, hudY + 42, { palette: P, color: P.text, size: 11.5, mono: true });
+
+    // 右侧 50 µs 周期耗时进度条
+    const barX = w - 236, barY = hudY + 34, barW = 208, barH = 12;
+    const isrUs = 14.0;
+    Viz.text(ctx, `20kHz (50µs) 耗时: 本步 ${st.idx === 7 ? 'PWM作用' : st.us.toFixed(1) + 'µs'} · ISR合计 ${isrUs}µs`, barX + barW, hudY + 18, {
+      palette: P, color: P.muted, size: 10, mono: true, align: 'right'
+    });
+    Viz.roundRectPath(ctx, barX, barY, barW, barH, 4);
+    ctx.fillStyle = P.boxFill; ctx.fill();
+    ctx.strokeStyle = P.grid; ctx.lineWidth = 1; ctx.stroke();
+
+    let accUs = 0;
+    for (let i = 0; i < STEPS.length; i++) {
+      const du = STEPS[i].us;
+      const sx = barX + (accUs / 50) * barW;
+      const sw = (du / 50) * barW;
+      const active = i === stepIdx;
+      ctx.fillStyle = active ? P.warn : (i === 6 ? vAlpha(P.muted, 0.25) : vAlpha(P.accent, 0.55));
+      ctx.fillRect(sx + 0.5, barY + 1, Math.max(1, sw - 1), barH - 2);
+      accUs += du;
+    }
+
+    if (readout) {
+      readout.textContent = `${st.title} | 典型耗时 ${st.idx === 7 ? 'PWM 50 µs 周期' : st.us.toFixed(1) + ' µs'}`;
+    }
+  }
+
+  const loop = Viz.createLoop('cv-block-diagram', {
+    playing: false,
+    onFrame(dt) {
+      if (dt > 0) {
+        phase += dt * 0.95;
+        if (phase >= 1) {
+          phase -= 1;
+          stepIdx = (stepIdx + 1) % STEPS.length;
+          if (stepBar) stepBar.setActive(String(stepIdx));
+        }
+      }
+      render();
+    },
+    onReset() {
+      stepIdx = 0; phase = 0.55;
+      loop.setPlaying(false);
+      if (stepBar) stepBar.setActive('0');
+    }
+  });
+
+  if (playBtn) {
+    const syncBtn = () => {
+      playBtn.textContent = loop.playing ? '⏸ 暂停周期' : '▶ 播放周期';
+      playBtn.classList.toggle('active', loop.playing);
+    };
+    playBtn.addEventListener('click', () => loop.togglePlay());
+    loop.onUpdate(syncBtn);
+  }
+  if (stepBtn) {
+    stepBtn.addEventListener('click', () => {
+      loop.setPlaying(false);
+      stepIdx = (stepIdx + 1) % STEPS.length;
+      phase = 0.55;
+      if (stepBar) stepBar.setActive(String(stepIdx));
+      loop.markDirty();
+    });
+  }
+  if (controls) addResetButton(controls, () => loop.reset());
+  const stepBar = controls ? addPresetBar(controls, '周期步进', STEPS.map((s, i) => ({
+    key: String(i), label: s.short
+  })), (key) => {
+    loop.setPlaying(false);
+    stepIdx = +key;
+    phase = 0.55;
+    loop.markDirty();
+  }, '0') : null;
 })();
 
 /* ============================================================
-   图 5-2：双闭环阶跃响应仿真
+   图 5-2：双闭环阶跃响应仿真（三通道高精示波器 + 真实 4310 dq 物理模型）
+   - 修复原版从未绘制 i_d 的 Bug
+   - 上：ω_ref vs ω；中：i_q & i_d；下：u_q & |u_dq| vs Udc/√3 限幅线
+   - 支持：负载突加扰动 / 前馈解耦 / 抗积分饱和 / 四大工况预设 + 悬停探针
    ============================================================ */
 (function closedLoop() {
   const cv = setupCanvas('cv-loop');
   if (!cv) return;
   const { ctx, w, h } = cv;
+  const block = document.getElementById('viz-closed-loop');
+  const controls = block ? block.querySelector('.viz-controls') : null;
+  const runBtn = document.getElementById('btn-loop-run');
   const kpSlider = document.getElementById('lp-kp');
   const kiSlider = document.getElementById('lp-ki');
   const readout = document.getElementById('lp-readout');
-  let data = null;
+
+  // 允许 Ki=0 演示「纯 P 有静差」
+  if (kiSlider) kiSlider.min = '0';
+
+  // 4310 24V 电机真实物理参数（与第 6 章口径一致）
+  const MOT = {
+    Udc: 24.0,
+    Umax: 24.0 / SV_SQRT3, // 13.856 V
+    p: 14,
+    Rs: 5.35,
+    Ld: 0.00532,
+    Lq: 0.00532,
+    psi: 0.01033,          // Kt = 1.5 * 14 * 0.01033 = 0.217 N·m/A
+    J: 0.00045,
+    B: 0.0004,
+    Imax: 2.4
+  };
+  MOT.Kt = 1.5 * MOT.p * MOT.psi;
+
+  let loadStepOn = false;
+  let loadTorque = 0.16;   // N·m (t >= 0.42s)
+  let decouplingOn = true;
+  let antiWindupOn = true;
+  let targetRpm = 350;
+  let hoverX = null;
+  let sim = null;
 
   function simulate() {
-    const Kp = +kpSlider.value / 10, Ki = +kiSlider.value / 10;
-    const dt = 0.001, T = 1.2, N = Math.floor(T / dt);
-    const J = 0.0005, B = 0.0001, Kt = 0.05; // 简化电机参数
-    let wSpeed = 0, iq = 0, integ = 0;
-    const wRef = 100; // 阶跃目标 rad/s
-    const iqMax = 20;
-    data = { spd: [], iq: [], id: [], t: [] };
-    for (let i = 0; i < N; i++) {
-      const err = wRef - wSpeed;
-      integ += Ki * err * dt;
-      integ = Math.max(-iqMax, Math.min(iqMax, integ));
-      let iqRef = Kp * err + integ;
-      iqRef = Math.max(-iqMax, Math.min(iqMax, iqRef));
-      // 电流环近似为一阶滞后
-      iq += (iqRef - iq) * dt / 0.005;
-      const Te = Kt * iq;
-      wSpeed += (Te - B * wSpeed) / J * dt;
-      if (i % 10 === 0) {
-        data.spd.push(wSpeed); data.iq.push(iq); data.id.push(0);
-        data.t.push(i * dt);
+    const kpRaw = kpSlider ? +kpSlider.value : 10;
+    const kiRaw = kiSlider ? +kiSlider.value : 30;
+    const KpW = (kpRaw / 10) * 0.05;
+    const KiW = (kiRaw / 10) * 0.22;
+
+    // 内环电流 PI（极点配置 180 Hz 带宽）
+    const wcI = TAU * 180;
+    const KpI = wcI * MOT.Ld;
+    const KiI = wcI * MOT.Rs;
+
+    const dt = 0.0001; // 10 kHz 物理仿真步长
+    const T = 0.80;
+    const N = Math.round(T / dt);
+    const tLoad = 0.42;
+    const wRef = targetRpm * Math.PI / 30; // rad/s
+
+    let wm = 0, id = 0, iq = 0;
+    let intW = 0, intD = 0, intQ = 0;
+
+    const out = { t: [], rpm: [], iq: [], id: [], uq: [], umag: [], wRefRpm: targetRpm, tLoad, satCount: 0 };
+    const stride = 20; // 输出 400 个采样点
+
+    for (let i = 0; i <= N; i++) {
+      const t = i * dt;
+      const we = MOT.p * wm;
+      const errW = wRef - wm;
+
+      // 速度环 PI
+      const iqUnsat = KpW * errW + intW;
+      const iqRef = Viz.clamp(iqUnsat, -MOT.Imax, MOT.Imax);
+      if (antiWindupOn) {
+        if ((iqUnsat === iqRef) || (errW * (iqRef - iqUnsat) > 0)) {
+          intW += KiW * errW * dt;
+          intW = Viz.clamp(intW, -MOT.Imax, MOT.Imax);
+        }
+      } else {
+        intW += KiW * errW * dt;
+        intW = Viz.clamp(intW, -MOT.Imax * 3.5, MOT.Imax * 3.5);
+      }
+
+      // 电流环 dq PI + 可选前馈解耦
+      const errD = 0 - id;
+      const errQ = iqRef - iq;
+      const ffD = decouplingOn ? (-we * MOT.Lq * iq) : 0;
+      const ffQ = decouplingOn ? (we * (MOT.Ld * id + MOT.psi)) : 0;
+
+      let udCmd = KpI * errD + intD + ffD;
+      let uqCmd = KpI * errQ + intQ + ffQ;
+
+      // 电压圆限幅 |u_dq| <= Udc/√3
+      const uMagCmd = Math.hypot(udCmd, uqCmd);
+      let ud = udCmd, uq = uqCmd;
+      const vSat = uMagCmd > MOT.Umax;
+      if (vSat) {
+        const sc = MOT.Umax / uMagCmd;
+        ud *= sc; uq *= sc;
+        out.satCount++;
+      }
+
+      if (antiWindupOn) {
+        if (!vSat) {
+          intD = Viz.clamp(intD + KiI * errD * dt, -MOT.Umax, MOT.Umax);
+          intQ = Viz.clamp(intQ + KiI * errQ * dt, -MOT.Umax, MOT.Umax);
+        } else {
+          // 反计算抗饱和：防止电压饱和时积分器继续飙升
+          intD = Viz.clamp(intD + (KiI * errD + 120 * (ud - udCmd)) * dt, -MOT.Umax, MOT.Umax);
+          intQ = Viz.clamp(intQ + (KiI * errQ + 120 * (uq - uqCmd)) * dt, -MOT.Umax, MOT.Umax);
+        }
+      } else {
+        intD = Viz.clamp(intD + KiI * errD * dt, -MOT.Umax * 3, MOT.Umax * 3);
+        intQ = Viz.clamp(intQ + KiI * errQ * dt, -MOT.Umax * 3, MOT.Umax * 3);
+      }
+
+      if (i % stride === 0) {
+        out.t.push(t);
+        out.rpm.push(wm * 30 / Math.PI);
+        out.iq.push(iq);
+        out.id.push(id);
+        out.uq.push(uq);
+        out.umag.push(Math.hypot(ud, uq));
+      }
+
+      // 真实 PMSM dq 微分方程积分
+      const did = (ud - MOT.Rs * id + we * MOT.Lq * iq) / MOT.Ld;
+      const diq = (uq - MOT.Rs * iq - we * (MOT.Ld * id + MOT.psi)) / MOT.Lq;
+      id += did * dt;
+      iq += diq * dt;
+
+      const TL = (loadStepOn && t >= tLoad) ? loadTorque : 0;
+      const Te = MOT.Kt * iq;
+      wm += ((Te - TL - MOT.B * wm) / MOT.J) * dt;
+    }
+
+    // 计算控制品质指标（基于负载扰动前 0..0.40s 段）
+    const endIdx = out.t.findIndex(v => v >= (loadStepOn ? tLoad - 0.01 : T));
+    const lim = endIdx > 0 ? endIdx : out.t.length - 1;
+    let t10 = null, t90 = null, peak = 0;
+    for (let i = 0; i <= lim; i++) {
+      const r = out.rpm[i];
+      if (r > peak) peak = r;
+      if (t10 === null && r >= targetRpm * 0.1) t10 = out.t[i];
+      if (t90 === null && r >= targetRpm * 0.9) t90 = out.t[i];
+    }
+    const trMs = (t10 !== null && t90 !== null) ? ((t90 - t10) * 1000) : null;
+    const overshoot = Math.max(0, (peak - targetRpm) / targetRpm * 100);
+    let tsMs = null;
+    for (let i = lim; i >= 0; i--) {
+      if (Math.abs(out.rpm[i] - targetRpm) > targetRpm * 0.02) {
+        tsMs = i < lim ? out.t[i + 1] * 1000 : null;
+        break;
       }
     }
-    readout.textContent = `Kp=${Kp.toFixed(1)} Ki=${Ki.toFixed(1)}  稳态≈${wSpeed.toFixed(0)} rad/s`;
+    const essRpm = targetRpm - out.rpm[out.rpm.length - 1];
+    out.metrics = { trMs, overshoot, tsMs, essRpm, peak, vSat: out.satCount > 25, kpRaw, kiRaw };
+    sim = out;
   }
 
-  function draw() {
-    if (!data) return;
-    ctx.clearRect(0, 0, w, h);
-    const left = 50, right = w - 20, top = 20, bot = h - 30;
-    ctx.strokeStyle = COL.grid; ctx.strokeRect(left, top, right - left, bot - top);
-    const maxSpd = 130, maxIq = 22;
-    // 目标速度虚线
-    ctx.strokeStyle = COL.faint; ctx.setLineDash([5, 5]);
-    const yRef = bot - (100 / maxSpd) * (bot - top);
-    ctx.beginPath(); ctx.moveTo(left, yRef); ctx.lineTo(right, yRef); ctx.stroke();
-    ctx.setLineDash([]);
-    label(ctx, 'ω_ref', left + 22, yRef - 10, COL.white, 11);
-    // 速度
-    ctx.strokeStyle = COL.good; ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    for (let i = 0; i < data.spd.length; i++) {
-      const x = left + (i / data.spd.length) * (right - left);
-      const y = bot - (data.spd[i] / maxSpd) * (bot - top);
-      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  function render() {
+    if (!sim) simulate();
+    const P = beginCanvasFrame(ctx, w, h, true);
+    const M = sim.metrics;
+
+    /* ---------- 顶部紧凑性能指标 HUD ---------- */
+    const hudY = 5, hudH = 24;
+    Viz.roundRectPath(ctx, 12, hudY, w - 24, hudH, 7);
+    ctx.fillStyle = P.hudBg; ctx.fill();
+    ctx.strokeStyle = P.hudBorder; ctx.lineWidth = 1; ctx.stroke();
+
+    const chips = [
+      { k: '上升时间 t_r', v: M.trMs != null ? `${M.trMs.toFixed(0)}ms` : '>400ms', col: P.accent },
+      { k: '超调 σ%', v: `${M.overshoot.toFixed(1)}%`, col: M.overshoot > 15 ? P.danger : (M.overshoot > 5 ? P.warn : P.good) },
+      { k: '调节时间 t_s', v: M.tsMs != null ? `${M.tsMs.toFixed(0)}ms` : '未稳定', col: P.cyan },
+      { k: '稳态误差', v: `${Viz.fmt(M.essRpm, 1, true)}rpm`, col: Math.abs(M.essRpm) > 8 ? P.danger : P.good },
+      { k: '电压限幅', v: M.vSat ? '⚠ 已触 13.86V 饱和' : '线性裕度充足', col: M.vSat ? P.danger : P.muted }
+    ];
+    let cxHud = 22;
+    const stepW = (w - 44) / chips.length;
+    chips.forEach((ch) => {
+      Viz.text(ctx, ch.k + ': ', cxHud, hudY + hudH / 2, { palette: P, color: P.muted, size: 10.5 });
+      const kw = ctx.measureText(ch.k + ': ').width;
+      Viz.text(ctx, ch.v, cxHud + kw + 4, hudY + hudH / 2, { palette: P, color: ch.col, size: 10.5, bold: true, mono: true });
+      cxHud += stepW;
+    });
+
+    const xL = 52, gw = w - xL - 18;
+    const maxRpm = Math.max(480, Math.ceil(Math.max(sim.wRefRpm * 1.32, M.peak * 1.08) / 100) * 100);
+
+    /* ---------- 通道 1：目标速度 vs 实际速度 ---------- */
+    const r1 = { x: xL, y: 50, w: gw, h: 60 };
+    Viz.draw.scope(ctx, r1, {
+      palette: P,
+      title: '① 机械转速 ω (rpm)',
+      xMin: 0, xMax: 0.8,
+      yMin: 0, yMax: maxRpm,
+      grid: { xSteps: 8, ySteps: 2, subDiv: 1, yDigits: 0, showXTicks: false },
+      refLines: [{ y: sim.wRefRpm, color: P.text, dash: [5, 4], label: `ω*=${sim.wRefRpm}rpm` }],
+      channels: [
+        { label: 'ω 实际', color: P.good, width: 2.3, data: sim.rpm }
+      ]
+    });
+
+    /* ---------- 通道 2：i_q 转矩电流 & i_d 励磁电流 ---------- */
+    const r2 = { x: xL, y: 128, w: gw, h: 62 };
+    Viz.draw.scope(ctx, r2, {
+      palette: P,
+      title: '② dq 轴电流 i_q / i_d (A)',
+      xMin: 0, xMax: 0.8,
+      yMin: -1.0, yMax: 2.7,
+      grid: { xSteps: 8, ySteps: 3, subDiv: 1, yDigits: 1, showXTicks: false },
+      refLines: [{ y: MOT.Imax, color: P.warn, dash: [3, 3], label: 'I_max 2.4A' }],
+      channels: [
+        { label: 'i_q (转矩)', color: P.warn, width: 2.1, data: sim.iq },
+        { label: 'i_d (目标 0)', color: P.beta, width: 2.1, data: sim.id }
+      ]
+    });
+
+    /* ---------- 通道 3：u_q & |u_dq| 电压与 Udc/√3 限幅 ---------- */
+    const r3 = { x: xL, y: 206, w: gw, h: 54 };
+    Viz.draw.scope(ctx, r3, {
+      palette: P,
+      title: '③ q 轴电压 u_q & |u_dq| vs Udc/√3 (V)',
+      xMin: 0, xMax: 0.8, xUnit: 's',
+      yMin: 0, yMax: 16.5,
+      grid: { xSteps: 8, ySteps: 2, subDiv: 1, xDigits: 1, yDigits: 0 },
+      limitBands: [{ y0: MOT.Umax, y1: 16.5, color: P.danger, alpha: 0.14 }],
+      refLines: [{ y: MOT.Umax, color: P.danger, dash: [4, 3], label: 'Udc/√3 = 13.86V' }],
+      channels: [
+        { label: '|u_dq|', color: P.purple, width: 1.7, dash: [4, 3], data: sim.umag },
+        { label: 'u_q', color: P.cyan, width: 2.1, data: sim.uq }
+      ]
+    });
+
+    // 负载突加竖线标注
+    if (loadStepOn) {
+      const lx = xL + (sim.tLoad / 0.8) * gw;
+      ctx.save();
+      ctx.strokeStyle = P.danger; ctx.lineWidth = 1.3; ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(lx, r1.y); ctx.lineTo(lx, r3.y + r3.h); ctx.stroke();
+      ctx.setLineDash([]);
+      Viz.draw.badge(ctx, lx, r1.y + 11, `突加负载 ${loadTorque.toFixed(2)}N·m`, P.danger, { palette: P, fontSize: 9.5, radius: 4 });
+      ctx.restore();
     }
-    ctx.stroke();
-    // iq
-    ctx.strokeStyle = COL.warn; ctx.lineWidth = 2;
-    ctx.beginPath();
-    for (let i = 0; i < data.iq.length; i++) {
-      const x = left + (i / data.iq.length) * (right - left);
-      const y = bot - (data.iq[i] / maxIq) * (bot - top) * 0.5 - 30;
-      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+
+    // 悬停十字准星探针
+    if (hoverX !== null && hoverX >= xL && hoverX <= xL + gw) {
+      const frac = Viz.clamp((hoverX - xL) / gw, 0, 1);
+      const idx = Math.min(sim.t.length - 1, Math.round(frac * (sim.t.length - 1)));
+      const sx = xL + frac * gw;
+      ctx.save();
+      ctx.strokeStyle = vAlpha(P.accent, 0.7); ctx.lineWidth = 1.1; ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(sx, r1.y); ctx.lineTo(sx, r3.y + r3.h); ctx.stroke();
+      ctx.setLineDash([]);
+      const tip = `t=${sim.t[idx].toFixed(2)}s  ω=${sim.rpm[idx].toFixed(0)}rpm  iq=${sim.iq[idx].toFixed(2)}A  id=${Viz.fmt(sim.id[idx], 2, true)}A  uq=${sim.uq[idx].toFixed(1)}V`;
+      Viz.draw.badge(ctx, sx > w * 0.52 ? sx - 8 : sx + 8, r2.y + 12, tip, P.hudBg, {
+        palette: P, align: sx > w * 0.52 ? 'right' : 'left', textColor: P.text, border: P.hudBorder, mono: true, fontSize: 10, radius: 5
+      });
+      ctx.restore();
     }
-    ctx.stroke();
-    // 图例
-    label(ctx, 'ω 速度', w - 150, 16, COL.good, 12, 'left');
-    label(ctx, 'iq 转矩电流', w - 150, 34, COL.warn, 12, 'left');
-    label(ctx, '时间 →', w / 2, h - 10, COL.dim, 11);
+
+    if (readout) {
+      readout.textContent = `Kp=${(M.kpRaw / 10).toFixed(1)} Ki=${(M.kiRaw / 10).toFixed(1)}  ω*=${targetRpm}rpm  σ=${M.overshoot.toFixed(1)}%  e_ss=${Viz.fmt(M.essRpm, 1, true)}rpm  ${decouplingOn ? '解耦ON' : '解耦OFF(看id波动)'}  ${antiWindupOn ? '抗饱和ON' : '抗饱和OFF'}`;
+    }
   }
 
-  document.getElementById('btn-loop-run').addEventListener('click', () => { simulate(); draw(); });
-  kpSlider.addEventListener('input', () => { simulate(); draw(); });
-  kiSlider.addEventListener('input', () => { simulate(); draw(); });
-  document.addEventListener('canvas-theme-change', draw);
-  document.addEventListener('canvas-redraw', draw);   // 画布重回视口时 perf.js 广播，补画一帧
-  simulate(); draw();
+  const loop = Viz.createLoop('cv-loop', {
+    playing: false,
+    onFrame() { render(); }
+  });
+
+  function recompute() {
+    simulate();
+    loop.markDirty();
+  }
+
+  if (runBtn) runBtn.addEventListener('click', recompute);
+  if (kpSlider) kpSlider.addEventListener('input', () => { if (presetCtrl) presetCtrl.clearActive(); recompute(); });
+  if (kiSlider) kiSlider.addEventListener('input', () => { if (presetCtrl) presetCtrl.clearActive(); recompute(); });
+
+  const loadBtn = controls ? addToggleButton(controls, '✓ 负载突加扰动', '负载突加扰动', false, v => {
+    loadStepOn = v; loadTorque = 0.16;
+    if (presetCtrl) presetCtrl.clearActive();
+    recompute();
+  }) : null;
+  const decBtn = controls ? addToggleButton(controls, '✓ 前馈解耦', '前馈解耦 (关闭看 id 耦合)', true, v => {
+    decouplingOn = v;
+    if (presetCtrl) presetCtrl.clearActive();
+    recompute();
+  }) : null;
+  const awBtn = controls ? addToggleButton(controls, '✓ 抗积分饱和', '抗积分饱和', true, v => {
+    antiWindupOn = v;
+    if (presetCtrl) presetCtrl.clearActive();
+    recompute();
+  }) : null;
+
+  const presetCtrl = controls ? addPresetBar(controls, '典型整定预设', [
+    { key: 'crit', label: '临界阻尼' },
+    { key: 'osc', label: '过调振荡' },
+    { key: 'purep', label: '纯 P 有静差' },
+    { key: 'sat4310', label: '4310 满载电压饱和' }
+  ], (key) => {
+    if (key === 'crit') {
+      if (kpSlider) kpSlider.value = '12';
+      if (kiSlider) kiSlider.value = '26';
+      targetRpm = 350; loadStepOn = false; loadTorque = 0.16; decouplingOn = true; antiWindupOn = true;
+    } else if (key === 'osc') {
+      if (kpSlider) kpSlider.value = '18';
+      if (kiSlider) kiSlider.value = '95';
+      targetRpm = 350; loadStepOn = false; loadTorque = 0.16; decouplingOn = true; antiWindupOn = false;
+    } else if (key === 'purep') {
+      if (kpSlider) kpSlider.value = '10';
+      if (kiSlider) kiSlider.value = '0';
+      targetRpm = 350; loadStepOn = true; loadTorque = 0.16; decouplingOn = true; antiWindupOn = true;
+    } else if (key === 'sat4310') {
+      if (kpSlider) kpSlider.value = '14';
+      if (kiSlider) kiSlider.value = '40';
+      targetRpm = 560; loadStepOn = true; loadTorque = 0.22; decouplingOn = false; antiWindupOn = true;
+    }
+    if (loadBtn) loadBtn.set(loadStepOn, true);
+    if (decBtn) decBtn.set(decouplingOn, true);
+    if (awBtn) awBtn.set(antiWindupOn, true);
+    recompute();
+  }, 'crit') : null;
+
+  Viz.hoverProbe('cv-loop', (lx) => { hoverX = lx; loop.markDirty(); }, () => { hoverX = null; loop.markDirty(); });
+  simulate();
 })();
 
 /* ============================================================
@@ -2166,19 +3845,21 @@ function svCalc(m, deg) {
   }, { rootMargin: '-30% 0px -60% 0px' });
   chapters.forEach(ch => obs.observe(ch));
 
-  document.getElementById('btn-toc-toggle').addEventListener('click', () => {
-    const btn = document.getElementById('btn-toc-toggle');
-    const mobile = window.matchMedia('(max-width: 900px)').matches;
-    if (mobile) {
-      const open = document.body.classList.toggle('nav-open');
-      btn.textContent = open ? '»' : '«';
-      btn.title = open ? '收起目录' : '展开目录';
-    } else {
-      const collapsed = document.body.classList.toggle('nav-collapsed');
-      btn.textContent = collapsed ? '»' : '«';
-      btn.title = collapsed ? '展开目录' : '收起目录';
-    }
-  });
+  const tog = document.getElementById('btn-toc-toggle');
+  if (tog) {
+    tog.addEventListener('click', () => {
+      const mobile = window.matchMedia('(max-width: 900px)').matches;
+      if (mobile) {
+        const open = document.body.classList.toggle('nav-open');
+        tog.textContent = open ? '»' : '«';
+        tog.title = open ? '收起目录' : '展开目录';
+      } else {
+        const collapsed = document.body.classList.toggle('nav-collapsed');
+        tog.textContent = collapsed ? '»' : '«';
+        tog.title = collapsed ? '展开目录' : '收起目录';
+      }
+    });
+  }
 })();
 
 /* ============================================================
@@ -2211,7 +3892,6 @@ function svCalc(m, deg) {
     root.style.setProperty('--font-size', s.fontSize + 'px');
     root.style.setProperty('--font-body', FONTS[s.font] || FONTS.sans);
     if (typeof applyCanvasTheme === 'function') applyCanvasTheme(s.theme);
-    // 同步控件状态
     document.querySelectorAll('#seg-theme button').forEach(b =>
       b.classList.toggle('active', b.dataset.val === s.theme));
     document.querySelectorAll('#seg-font button').forEach(b =>
@@ -2222,27 +3902,26 @@ function svCalc(m, deg) {
 
   let state = load();
 
-  // 主题
-  document.getElementById('seg-theme').addEventListener('click', e => {
+  const segTheme = document.getElementById('seg-theme');
+  if (segTheme) segTheme.addEventListener('click', e => {
     const v = e.target.closest('button') && e.target.closest('button').dataset.val;
     if (!v) return;
     state.theme = v; apply(state); save(state);
   });
-  // 字体种类
-  document.getElementById('seg-font').addEventListener('click', e => {
+  const segFont = document.getElementById('seg-font');
+  if (segFont) segFont.addEventListener('click', e => {
     const v = e.target.closest('button') && e.target.closest('button').dataset.val;
     if (!v) return;
     state.font = v; apply(state); save(state);
   });
-  // 字体大小
   if (fontSlider) fontSlider.addEventListener('input', () => {
     state.fontSize = +fontSlider.value; apply(state); save(state);
   });
-  // 恢复默认
-  document.getElementById('btn-set-reset').addEventListener('click', () => {
+  const resetBtn = document.getElementById('btn-set-reset');
+  if (resetBtn) resetBtn.addEventListener('click', () => {
     state = Object.assign({}, defaults); apply(state); save(state);
   });
-  // 面板开合
+
   btn.addEventListener('click', e => { e.stopPropagation(); panel.classList.toggle('open'); });
   document.addEventListener('click', e => {
     if (!panel.contains(e.target) && e.target !== btn) panel.classList.remove('open');
@@ -2252,7 +3931,7 @@ function svCalc(m, deg) {
   apply(state);
 })();
 
-/* ---------- 分段选择按钮（第 7 章状态切换） ---------- */
+/* ---------- 分段选择按钮（第 7 章状态切换，供 viz-hw.js 使用） ---------- */
 function segSwitch(ids, cb) {
   const btns = ids.map(id => document.getElementById(id)).filter(Boolean);
   btns.forEach((b, i) => b.addEventListener('click', () => {
@@ -2263,1335 +3942,78 @@ function segSwitch(ids, cb) {
 }
 
 /* ============================================================
-   图 7-1：三相逆变桥主回路（电流路径动画）
-   ============================================================ */
-/* ============================================================
-   图 7-1：三相逆变桥主回路（导通 / 续流 三状态）
-   ============================================================ */
-(function bridgeTopology() {
-  const cv = setupCanvas('cv-hbridge');
-  if (!cv) return;
-  const { ctx } = cv;
-  const ro = document.getElementById('hb-readout');
-  let state = 0; // 0=上管导通 1=下管导通（反向） 2=续流
-  const TXT = [
-    'A 相上管导通：相电流是交流 —— 正半周从 A 相流出，负半周反向流回，都走 Q4/Q8 沟道（方向自动交替）',
-    '固定观察负半周：电流反向经 Q4、Q8 沟道流动（同步整流）',
-    '死区/续流：双管关断，电感电流经体二极管续流（橙色）'
-  ];
-  segSwitch(['btn-hb-high', 'btn-hb-low', 'btn-hb-free'], i => {
-    state = i; if (ro) ro.textContent = TXT[i];
-  });
-
-  // 画布 860×400。母线电容(60) | 桥臂 A(200) B(400) C(600) | 电机圆符号(757,191) r=58
-  const yVBUS = 66, yGND = 316;
-  const legs = [200, 400, 600];
-  const uT = 96, uB = 166;           // 上管
-  const lT = 216, lB = 286;          // 下管
-  const phY = [175, 191, 207];       // 三相线：直接从相 node 水平引出（落在间隙 166..216 内）
-  const cX = 757, cY = 191, cR = 58; // 电机圆符号
-  const NAMES = [['Q4', 'Q7'], ['Q5', 'Q8'], ['Q6', 'Q9']];
-  const RS = ['R26', 'R31', 'R38'];
-  const line = (x0, y0, x1, y1, w, c) => {
-    ctx.strokeStyle = c || COL.dim; ctx.lineWidth = w || 2;
-    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
-  };
-  const dot = (x, y) => { ctx.fillStyle = COL.dim; ctx.beginPath(); ctx.arc(x, y, 2.5, 0, 7); ctx.fill(); };
-
-  function draw(t) {
-    ctx.clearRect(0, 0, cv.w, cv.h);
-    // 顶部图例 / 型号
-    label(ctx, '栅极 12R 来自 FD6288T 三相驱动（见 7.2）', 380, 26, COL.dim, 11.5);
-    label(ctx, 'CSD18540Q5B × 6', 740, 26, COL.fb, 11);
-    // 母线
-    line(40, yVBUS, 600, yVBUS, 3);
-    line(40, yGND, 600, yGND, 3);
-    label(ctx, 'VBUS (48V)', 110, yVBUS - 14, COL.white, 12.5);
-    label(ctx, 'PGND', 80, yGND + 16, COL.dim, 11.5);
-    capV(ctx, 60, yVBUS, yGND, '');
-    label(ctx, 'C42~C47', 76, 185, COL.dim, 10.5, 'left');
-    label(ctx, '10μF×6', 76, 203, COL.dim, 10.5, 'left');
-    // 三个桥臂
-    legs.forEach((x, i) => {
-      line(x, yVBUS, x, uT);            // 上管 D 接母线
-      line(x, lB + 22, x, yGND);        // 下管 S 经 Rs 接地
-      // 相线：相 node 直接水平引出到电机圆（跨过右边桥臂处画跳线弧 = 不相连）
-      hLine(ctx, x, cX - cR + 2, phY[i], legs.slice(i + 1).map(l => [l, phY[i]]), 1.5);
-      dot(x, phY[i]);
-      dot(x, yGND);
-      label(ctx, ['MA', 'MB', 'MC'][i], x + 38, phY[i] - 8, COL.dim, 10.5, 'left');
-      // 栅极短桩：12R + HO/LO（来源见图例）
-      const guY = (uT + uB) / 2, glY = (lT + lB) / 2;
-      line(x - 36, guY, x - 64, guY, 1.5);
-      gateRes(ctx, x - 64, guY, 28, '12R');
-      line(x - 92, guY, x - 64, guY, 1.5);
-      label(ctx, 'HO' + (i + 1), x - 96, guY, COL.fb, 10, 'right');
-      line(x - 36, glY, x - 64, glY, 1.5);
-      gateRes(ctx, x - 64, glY, 28, '12R');
-      line(x - 92, glY, x - 64, glY, 1.5);
-      label(ctx, 'LO' + (i + 1), x - 96, glY, COL.fb, 10, 'right');
-      // 1mΩ 采样电阻
-      resistorV(ctx, x, lB + 4, 18, RS[i] + ' 1mΩ', false);
-    });
-    // 桥臂 MOSFET
-    const on = legs.map((_, i) => state === 2 ? [false, false] : [i === 0, i === 1]);
-    const freewheel = state === 2;
-    legs.forEach((x, i) => {
-      mosfetV(ctx, x, uT, uB, freewheel && i === 0, on[i][0], NAMES[i][0], false);
-      mosfetV(ctx, x, lT, lB, freewheel && i === 1, on[i][1], NAMES[i][1], false);
-    });
-    // 电机：M / 3~ 圆符号
-    ctx.strokeStyle = COL.grid; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.arc(cX, cY, cR, 0, TAU); ctx.stroke();
-    label(ctx, 'M', cX, cY - 8, COL.white, 26);
-    label(ctx, '3~', cX, cY + 18, COL.dim, 13);
-    // 电流回路（全正交、穿过元件实体、闭合）
-    const pos = Math.floor(t / 2.5) % 2 === 0;
-    let loop, txt, bgs, hops;
-    if (state === 2) {
-      loop = [[40, yGND], [200, yGND], [200, phY[0]], [720, phY[0]], [720, phY[1]], [400, phY[1]], [400, yVBUS], [40, yVBUS], [40, yGND]];
-      txt = '死区续流：① PGND → Q7 体二极管 → ② 进电机 → ③ 出电机 → ④ Q5 体二极管 → VBUS';
-      bgs = [[120, yGND, '①'], [660, phY[0], '②'], [520, phY[1], '③'], [400, 80, '④']];
-      hops = [[400, phY[0]], [600, phY[0]], [600, phY[1]]];
-    } else if (pos) {
-      loop = [[40, yVBUS], [200, yVBUS], [200, phY[0]], [720, phY[0]], [720, phY[1]], [400, phY[1]], [400, yGND], [40, yGND], [40, yVBUS]];
-      txt = '正半周 ia>0：① VBUS → Q4 → ② MA 进电机 → ③ MB 出 → Q8 → ④ R31(1mΩ) → PGND';
-      bgs = [[140, yVBUS, '①'], [660, phY[0], '②'], [520, phY[1], '③'], [140, yGND, '④']];
-      hops = [[400, phY[0]], [600, phY[0]], [600, phY[1]]];
-    } else {
-      loop = [[40, yGND], [400, yGND], [400, phY[1]], [720, phY[1]], [720, phY[0]], [200, phY[0]], [200, yVBUS], [40, yVBUS], [40, yGND]];
-      txt = '负半周 ia<0：① PGND → R31 → Q8 → ② MB 进电机 → ③ MA 出 → Q4 → ④ VBUS（同步整流）';
-      bgs = [[200, yGND, '①'], [520, phY[1], '②'], [660, phY[0], '③'], [140, yVBUS, '④']];
-      hops = [[600, phY[1]], [600, phY[0]], [400, phY[0]]];
-    }
-    const loopColor = state === 2 ? COL.warn : COL.good;
-    flowPath(ctx, loop, t, loopColor, { nArrows: 4, nDots: 5, speed: 50, hops });
-    badges(ctx, bgs, loopColor);
-    label(ctx, txt, 430, 384, state === 2 ? COL.warn : COL.dim, 12);
-    if (state === 0) label(ctx, pos ? 'ia > 0  正半周' : 'ia < 0  负半周', 260, yVBUS - 14, pos ? COL.good : COL.c, 12);
-  }
-  /* 默认暂停：只有点「▶ 播放」才推进时间，静止态保留一帧静态画面（2026-09-26） */
-  const player = makePlayer('btn-hb-play');
-  let tAcc = 0, tPrevTick = 0;
-  function tick(ts) {
-    if (!tPrevTick) tPrevTick = ts;
-    if (player.playing) tAcc += (ts - tPrevTick) / 1000;
-    tPrevTick = ts;
-    draw(tAcc);
-    requestAnimationFrame(tick);
-  }
-  requestAnimationFrame(tick);
-})();
-
-/* ============================================================
-   图 7-2：自举驱动电路（充电 / 供电 两状态）
-   ============================================================ */
-(function bootstrapDrive() {
-  const cv = setupCanvas('cv-bootstrap');
-  if (!cv) return;
-  const { ctx } = cv;
-  const ro = document.getElementById('bs-readout');
-  let state = 0; // 0=充电 1=供电
-  const TXT = [
-    'VS≈GND：12V 经自举二极管 D 给 Cb 充到 ≈12V（充电窗口）',
-    'VS≈Vbus：VB 被举升到 Vbus+12V，Cb 就地给驱动级供电，uGS≈12V'
-  ];
-  segSwitch(['btn-bs-charge', 'btn-bs-drive'], i => {
-    state = i; if (ro) ro.textContent = TXT[i];
-  });
-
-  const yRail = 36, yGND = 264;
-  // 版式：电源(20-155) | 驱动IC(70-230) | 自举(155-262) | 半桥(560) | 电机(636-816)
-  // 底部说明栏 y>=284，元件与导线一律不进入
-  const icX = 70, icY = 90, icW = 160, icH = 160;      // 框 70..230 × 90..250
-  const d6X = 155;                                      // D6 在 IC 正上方，y 36..70
-  const c50X = 300, c50T = 70, c50B = 110;              // C50 在框右侧，y 70..110（x=300 让回流竖线避开 HO1 标签）
-  const vb1Y = 70, ho1Y = 120, vs1Y = 170, lo1Y = 220;  // 三条水平网络线
-  const hbX = 560, uT = 90, uB = 150, mid = 170, lT = 190, lB = 250;
-  const line = (x0, y0, x1, y1, w, c) => {
-    ctx.strokeStyle = c || COL.dim; ctx.lineWidth = w || 2;
-    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
-  };
-  const dot = (x, y) => { ctx.fillStyle = COL.dim; ctx.beginPath(); ctx.arc(x, y, 2.5, 0, 7); ctx.fill(); };
-  function draw(t) {
-    ctx.clearRect(0, 0, cv.w, cv.h);
-    // ---- 轨道 ----
-    line(20, yRail, d6X, yRail, 3);            // VCC 轨（到 D6 阳极）
-    line(520, yRail, 600, yRail, 3);           // VBUS 轨（到半桥）
-    line(20, yGND, 600, yGND, 3);              // 地轨
-    label(ctx, 'VCC +12V', 82, yRail - 12, COL.white, 11.5);
-    label(ctx, 'VBUS', 560, yRail - 12, COL.white, 11.5);
-    label(ctx, 'PGND', 48, yGND - 12, COL.dim, 11);
-    line(560, yRail, 560, uT, 2);              // VBUS → Q4 漏极
-    // ---- 驱动 IC 框 ----
-    ctx.fillStyle = COL.boxFill; ctx.strokeStyle = COL.grid; ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(icX, icY, icW, icH, 4);
-    else ctx.rect(icX, icY, icW, icH);
-    ctx.fill(); ctx.stroke();
-    label(ctx, 'FD6288T', 140, icY + 24, COL.white, 13);
-    label(ctx, '栅极驱动 IC', 140, icY + 41, COL.dim, 10);
-    // 左侧引脚：VCC 上拉到 12V 轨；HIN/LIN 来自 MCU
-    line(48, yRail, 48, 110, 2);
-    line(48, 110, icX, 110, 1.5);
-    label(ctx, 'VCC', 64, 104, COL.dim, 10, 'right');
-    line(38, 160, 38, 200, 1.5);
-    line(38, 160, icX, 160, 1.5);
-    line(38, 200, icX, 200, 1.5);
-    label(ctx, 'HIN1', 64, 154, COL.dim, 10, 'right');
-    label(ctx, 'LIN1', 64, 194, COL.dim, 10, 'right');
-    label(ctx, 'MCU', 38, 216, COL.dim, 9.5);
-    // 右侧引脚桩 + 标签（标签在桩线上方，不压线）
-    const pin = (nm, yy, hot) => {
-      line(icX + icW, yy, 268, yy, 1.5);
-      label(ctx, nm, icX + icW + 6, yy - 9, hot ? COL.warn : COL.dim, 10, 'left');
-    };
-    pin('HO1', ho1Y, state === 1);
-    pin('VS1', vs1Y, false);
-    pin('LO1', lo1Y, false);
-    // VB1 从框顶出（x=185），上到 VB1 网络线；标签放桩线左侧避开设 VB1 的回路竖线
-    line(185, icY, 185, vb1Y, 1.5);
-    label(ctx, 'VB1', 171, 82, state === 1 ? COL.warn : COL.dim, 9.5, 'right');
-    // ---- 自举：D6（VCC→VB1）+ C50（VB1→VS1）----
-    diodeV(ctx, d6X, yRail, vb1Y, '', state === 0);
-    label(ctx, 'D6', d6X + 13, 50, COL.fb, 10, 'left');
-    line(d6X, vb1Y, c50X, vb1Y, 2);            // VB1 网络线
-    dot(185, vb1Y);
-    capV(ctx, c50X, c50T, c50B, '', 'left');
-    label(ctx, 'C50 1μF', c50X + 12, 80, COL.dim, 10, 'left');
-    line(c50X, c50B, c50X, vs1Y, 2);           // C50 下到 VS1 网络线
-    dot(c50X, vs1Y);
-    // VS1 网络线：引脚桩 → 半桥中点
-    line(c50X, vs1Y, hbX, vs1Y, 2);
-    // ---- 半桥 + 电机 ----
-    mosfetV(ctx, hbX, uT, uB, null, state === 1, 'Q4', false);
-    mosfetV(ctx, hbX, lT, lB, null, state === 0, 'Q7', false);
-    line(hbX, uB, hbX, lT, 2);                 // 相 node（148..190 中点 170 已含）
-    line(hbX, lB, hbX, yGND, 2);
-    line(hbX, mid, 636, mid, 2);               // 相线 → 电机
-    dot(hbX, mid);
-    ctx.fillStyle = COL.boxFill; ctx.strokeStyle = COL.grid;
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(636, 148, 180, 44, 6);
-    else ctx.rect(636, 148, 180, 44);
-    ctx.fill(); ctx.stroke();
-    label(ctx, '电机相线（电感负载）', 726, 166, COL.dim, 11);
-    label(ctx, '→ MA', 726, 183, COL.fb, 10);
-    // ---- 栅极驱动虚线：HO1（经框内到栅极）、LO1 ----
-    ctx.save(); ctx.setLineDash([5, 4]);
-    ctx.strokeStyle = state === 1 ? COL.warn : COL.fb; ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    strokePath(ctx, [[185, icY], [185, ho1Y], [hbX - 36, ho1Y]], [[c50X, ho1Y]]);
-    ctx.stroke();
-    ctx.strokeStyle = COL.fb;
-    ctx.beginPath(); ctx.moveTo(icX + icW, lo1Y); ctx.lineTo(hbX - 36, lo1Y); ctx.stroke();
-    ctx.restore();
-    // ---- 回路（全正交、沿元件走、闭合）----
-    if (state === 0) {
-      const loop = [[20, yRail], [d6X, yRail], [d6X, vb1Y], [c50X, vb1Y], [c50X, vs1Y], [hbX, vs1Y], [hbX, yGND], [20, yGND], [20, yRail]];
-      flowPath(ctx, loop, t, COL.good, { nArrows: 4, nDots: 5 });
-      badges(ctx, [[90, yRail, '①'], [230, vb1Y, '②'], [430, vs1Y, '③'], [560, 260, '④']], COL.good);
-      label(ctx, '充电回路：① VCC → D6 → ② C50 → ③ VS（≈0V，Q7 导通拉低）→ ④ PGND', 430, 304, COL.good, 11.5);
-      label(ctx, 'VB ≈ 12V    VS ≈ 0V', 430, 324, COL.warn, 11.5);
-    } else {
-      const loop = [[c50X, vb1Y], [185, vb1Y], [185, ho1Y], [hbX - 36, ho1Y], [hbX, ho1Y], [hbX, vs1Y], [c50X, vs1Y], [c50X, c50B]];
-      flowPath(ctx, loop, t, COL.good, { nArrows: 4, nDots: 5, hops: [[c50X, ho1Y]] });
-      badges(ctx, [[240, vb1Y, '①'], [400, ho1Y, '②'], [560, 162, '③'], [430, vs1Y, '④']], COL.good);
-      label(ctx, '供电回路：① C50(+) → VB1 → HO1 → ② Q4 栅极 → ③ 源极 VS → ④ C50(−)，D6 反偏截止', 430, 304, COL.good, 11.5);
-      label(ctx, 'VB ≈ VBUS+12V    VS ≈ VBUS    VB−VS 恒为 12V', 430, 324, COL.warn, 11.5);
-    }
-  }
-  /* 默认暂停：只有点「▶ 播放」才推进时间，静止态保留一帧静态画面（2026-09-26） */
-  const player = makePlayer('btn-bs-play');
-  let tAcc = 0, tPrevTick = 0;
-  function tick(ts) {
-    if (!tPrevTick) tPrevTick = ts;
-    if (player.playing) tAcc += (ts - tPrevTick) / 1000;
-    tPrevTick = ts;
-    draw(tAcc);
-    requestAnimationFrame(tick);
-  }
-  requestAnimationFrame(tick);
-})();
-
-/* ============================================================
-   图 7-3：电流采样电路（三种电阻位置 + 放大链路）
-   ============================================================ */
-(function shuntSampling() {
-  const cv = setupCanvas('cv-shunt');
-  if (!cv) return;
-  const { ctx } = cv;
-  const ro = document.getElementById('sh-readout');
-  let mode = 0; // 0=三电阻 1=下桥臂两电阻 2=母线单电阻
-  const TXT = [
-    '三电阻：每相一个，任意时刻可读相电流，信息最全、成本最高',
-    '下桥臂两电阻：仅下管导通时电流流过 Rs，注意采样时机（见 2.5），ic 用公式算出',
-    '母线单电阻：母线电流呈"拼块"，需多点采样重构三相，成本最低'
-  ];
-  segSwitch(['btn-sh-3', 'btn-sh-2', 'btn-sh-1'], i => {
-    mode = i; if (ro) ro.textContent = TXT[i];
-  });
-
-  const yT = 60, yB = 300;
-  const legs = [150, 290, 430];  // A/B/C 桥臂 x
-  const uT = 90, uB = 150;       // 上管
-  const lT = 210, lB = 270;      // 下管
-  const phY = [160, 180, 200];   // 三相线高度（落在桥臂间隙 150..210 内）
-  const mX = 520, mW = 110;      // 电机盒 520..630 × 140..250
-  const line = (x0, y0, x1, y1, w, c) => {
-    ctx.strokeStyle = c || COL.dim; ctx.lineWidth = w || 2;
-    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
-  };
-  const dot = (x, y) => { ctx.fillStyle = COL.dim; ctx.beginPath(); ctx.arc(x, y, 2.5, 0, 7); ctx.fill(); };
-  function draw(t) {
-    ctx.clearRect(0, 0, cv.w, cv.h);
-    line(40, yT, 500, yT, 3);
-    if (mode === 2) {
-      line(40, yB, 70, yB, 3);
-      resistorH(ctx, 70, yB, 50, '', true);
-      line(120, yB, 500, yB, 3);
-      label(ctx, 'Rs 1mΩ', 148, yB + 16, COL.warn, 10);
-      label(ctx, 'PGND', 70, yB + 16, COL.dim, 11);
-    } else {
-      line(40, yB, 500, yB, 3);
-      label(ctx, 'PGND', 70, yB + 16, COL.dim, 11);
-    }
-    label(ctx, 'VBUS', 90, yT - 14, COL.white, 12);
-    // 三个桥臂（相 node 从间隙直接水平引出：A@160 / B@180 / C@200）
-    legs.forEach((x, i) => {
-      line(x, yT, x, uT);
-      if (mode === 1) {                                 // 下桥臂采样：电阻串进源极回路
-        line(x, lB, x, 278);
-        if (i < 2) resistorV(ctx, x, 278, 18, 'Rs 1mΩ', true);
-        else line(x, 296, x, yB);
-      } else {
-        line(x, lB, x, yB);
-      }
-      mosfetV(ctx, x, uT, uB, null, false, '', false);
-      mosfetV(ctx, x, lT, lB, null, false, '', false);
-      hLine(ctx, x, mX, phY[i], legs.slice(i + 1).map(l => [l, phY[i]]), 1.5); // 相线：全水平进电机盒，跨桥臂处跳线
-      dot(x, phY[i]);
-      dot(x, yB);
-    });
-    // mode 0：三只 Rs 串在相线上（靠近电机盒）
-    if (mode === 0) {
-      phY.forEach(y => resistorH(ctx, 470, y, 24, '', true));
-      label(ctx, 'Rs 1mΩ', 482, 146, COL.warn, 9.5);
-    }
-    // 电机盒：三相线水平进入
-    ctx.fillStyle = COL.boxFill; ctx.strokeStyle = COL.grid; ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(mX, 140, mW, 110, 6);
-    else ctx.rect(mX, 140, mW, 110);
-    ctx.fill(); ctx.stroke();
-    label(ctx, 'MA', 532, 152, COL.fb, 9, 'left');
-    label(ctx, 'MB', 532, 172, COL.fb, 9, 'left');
-    label(ctx, 'MC', 532, 192, COL.fb, 9, 'left');
-    label(ctx, '电机（三相绕组）', 575, 232, COL.dim, 10.5);
-    // 采样点指示
-    if (mode === 0) {
-      arrow(ctx, 510, 128, 510, 146, COL.warn, 1.5, 5);
-      label(ctx, '采样点', 510, 120, COL.warn, 10.5);
-    } else if (mode === 1) {
-      arrow(ctx, 118, 287, 136, 287, COL.warn, 1.5, 5);
-      label(ctx, '采样点', 114, 287, COL.warn, 10.5, 'right');
-    } else {
-      arrow(ctx, 95, 272, 95, 290, COL.warn, 1.5, 5);
-      label(ctx, '采样点', 95, 264, COL.warn, 10.5);
-    }
-    // 回路：VBUS → A 上管 → 相线 A → 绕组 → 相线 B → B 下管 → PGND（全正交闭合）
-    const loop = [[50, yT], [150, yT], [150, phY[0]], [mX, phY[0]], [570, phY[0]], [570, phY[1]], [mX, phY[1]], [290, phY[1]], [290, yB], [50, yB], [50, yT]];
-    const pos = Math.floor(t / 2.5) % 2 === 0;
-    flowPath(ctx, pos ? loop : loop.slice().reverse(), t, COL.good, { nArrows: 3, nDots: 4, hops: [[290, phY[0]], [430, phY[1]]] });
-    badges(ctx, [[100, yT, '①'], [455, phY[0], '②'], [570, 170, '③'], [450, phY[1], '④'], [260, yB, '⑤']], COL.good);
-    label(ctx, pos ? '正半周 ia > 0' : '负半周 ia < 0', 260, yT - 14, pos ? COL.good : COL.c, 11);
-    label(ctx, '① VBUS → ② A 相 Rs → ③ 绕组 → ④ B 相 Rs → ⑤ PGND', 200, 322, COL.dim, 11, 'left');
-    label(ctx, [
-      '当前：ia 流过 A 相 Rs，ib 流过 B 相 Rs —— 两相电流同时可读',
-      '当前：ia 流过 A 臂下桥 Rs（A 下管导通时）；ic 由 ia+ib+ic=0 算出',
-      '当前：母线 Rs 中流过当前导通相的相电流，一个周期拼出三相'
-    ][mode], 50, 342, COL.warn, 11.5, 'left');
-    // 信号链（右侧，y 60..116，与电机盒上下错开）
-    label(ctx, '采样信号链', 705, 48, COL.white, 13);
-    const chain = [
-      [560, 'Rs 压降', 'i·Rs  (mV 级)'],
-      [660, '运放', '×G + Vref/2'],
-      [760, 'ADC', '→ MCU']
-    ];
-    chain.forEach(([x, a, b]) => {
-      ctx.fillStyle = COL.boxFill; ctx.strokeStyle = COL.grid; ctx.lineWidth = 1.5;
-      ctx.fillRect(x, 60, 90, 56); ctx.strokeRect(x, 60, 90, 56);
-      label(ctx, a, x + 45, 82, COL.white, 12);
-      label(ctx, b, x + 45, 102, COL.dim, 9.5);
-    });
-    arrow(ctx, 651, 88, 659, 88, COL.fb, 1.5, 6);
-    arrow(ctx, 751, 88, 759, 88, COL.fb, 1.5, 6);
-    label(ctx, 'V_ADC = G·i·Rs + Vref/2', 705, 140, COL.dim, 11.5);
-    label(ctx, '零点被 Vref/2 抬到量程中间', 705, 160, COL.fb, 10);
-  }
-  /* 默认暂停：只有点「▶ 播放」才推进时间，静止态保留一帧静态画面（2026-09-26） */
-  const player = makePlayer('btn-sh-play');
-  let tAcc = 0, tPrevTick = 0;
-  function tick(ts) {
-    if (!tPrevTick) tPrevTick = ts;
-    if (player.playing) tAcc += (ts - tPrevTick) / 1000;
-    tPrevTick = ts;
-    draw(tAcc);
-    requestAnimationFrame(tick);
-  }
-  requestAnimationFrame(tick);
-})();
-
-/* ============================================================
-   图 7-4：Buck 辅助电源（两回路交替 + 电源链）
-   ============================================================ */
-(function buckSupply() {
-  const cv = setupCanvas('cv-buck');
-  if (!cv) return;
-  const { ctx } = cv;
-  const ro = document.getElementById('buck-readout');
-  const T = 2.6, DUTY = 0.5;
-  let lastPhase = -1;
-
-  const yIn = 40, yGND = 270;
-  // 版式：输入(40-130) | U2(130-250) | SW/D5(250-310) | L1(314-346) | 分压(380) | 输出(580-620) | 负载(655-705)
-  // 底部说明栏 y>=288，元件与导线一律不进入
-  const icX = 130, icY = 90, icW = 120, icH = 140;   // 框 130..250 × 90..230
-  const swX = 200, swPinY = 150, l1X = 330, d5X = 296, fbX = 380;
-  const line = (x0, y0, x1, y1, w, c) => {
-    ctx.strokeStyle = c || COL.dim; ctx.lineWidth = w || 2;
-    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
-  };
-  const dot = (x, y) => { ctx.fillStyle = COL.dim; ctx.beginPath(); ctx.arc(x, y, 2.5, 0, 7); ctx.fill(); };
-  function draw(t) {
-    ctx.clearRect(0, 0, cv.w, cv.h);
-    const on = (t % T) < T * DUTY;
-    if ((on ? 1 : 0) !== lastPhase) {
-      lastPhase = on ? 1 : 0;
-      if (ro) ro.textContent = on
-        ? '内部开关导通：VBUS → SW → L1 → 负载，电感储能'
-        : '开关关断：电感电流经 D5（SS34）续流，继续向负载供电';
-    }
-    // ---- 轨道 ----
-    line(40, yIn, 130, yIn, 3);                // VBUS 轨
-    line(40, yGND, 710, yGND, 3);              // 地轨
-    label(ctx, 'VBUS (24V)', 85, yIn - 12, COL.white, 11.5);
-    label(ctx, 'PGND', 140, yGND - 12, COL.dim, 11);
-    // ---- 输入电容 ----
-    capV(ctx, 70, yIn, yGND, '');
-    label(ctx, 'C22 2.2μF', 84, 155, COL.dim, 10, 'left');
-    dot(70, yIn); dot(70, yGND); dot(112, yIn); dot(112, yGND);
-    // ---- U2 框 ----
-    ctx.fillStyle = COL.boxFill; ctx.strokeStyle = COL.grid; ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(icX, icY, icW, icH, 4);
-    else ctx.rect(icX, icY, icW, icH);
-    ctx.fill(); ctx.stroke();
-    label(ctx, 'TPS54560', 190, icY + 12, COL.white, 12.5);
-    label(ctx, 'Buck 60V/3A', 190, icY + 28, COL.dim, 9.5);
-    // 左侧引脚：VIN 上拉到 VBUS，GND 下到地，EN 悬空桩
-    line(112, yIn, 112, 130, 2);
-    line(112, 130, icX, 130, 1.5);
-    label(ctx, 'VIN', 108, 123, COL.dim, 10, 'right');
-    line(icX, 180, 116, 180, 1.5);
-    label(ctx, 'EN', 112, 173, COL.dim, 10, 'right');
-    line(icX, 200, 112, 200, 1.5);
-    line(112, 200, 112, yGND, 2);
-    label(ctx, 'GND', 108, 193, COL.dim, 10, 'right');
-    // 右侧引脚：BOOT / SW / FB
-    line(icX + icW, 110, 264, 110, 1.5);
-    label(ctx, 'BOOT', 254, 101, COL.dim, 9.5, 'left');
-    hLine(ctx, icX + icW, 330, 190, [[d5X, 190]], 1.5);  // FB 引脚线，跨 D5 竖线处跳线
-    label(ctx, 'FB', 254, 181, COL.dim, 10, 'left');
-    // 内部开关示意：VIN 节点 → 开关 → SW 节点
-    line(icX, 130, swX, 130, 1.5);
-    line(swX, 130, swX, swPinY, 1.5, on ? COL.good : COL.dim);
-    ctx.strokeStyle = on ? COL.good : COL.dim; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(swX, 130); ctx.lineTo(swX, 136); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(swX, 145); ctx.lineTo(swX, swPinY); ctx.stroke();
-    if (on) { ctx.fillStyle = COL.good; ctx.fillRect(swX - 5, 136, 10, 9); }
-    else { ctx.fillStyle = COL.boxFill; ctx.fillRect(swX - 5, 136, 10, 9); ctx.strokeRect(swX - 5, 136, 10, 9); }
-    line(swX, swPinY, icX + icW, swPinY, 2);
-    label(ctx, 'SW', 254, 141, COL.dim, 10, 'left');
-    // ---- SW 节点 → L1 → Vout（全水平）----
-    line(icX + icW, swPinY, l1X - 16, swPinY, 2);
-    dot(d5X, swPinY);
-    ctx.strokeStyle = COL.white; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(l1X - 16, swPinY);
-    for (let i = 0; i < 4; i++) {
-      const cx = l1X - 16 + (i + 0.5) * 8;
-      ctx.arc(cx, swPinY, 4, Math.PI, 0, false);
-    }
-    ctx.stroke();
-    label(ctx, 'L1 6.8μH', l1X, swPinY - 14, COL.dim, 10.5);
-    line(l1X + 16, swPinY, 710, swPinY, 2);    // Vout 轨
-    label(ctx, 'VOUT +12V', 470, swPinY - 12, COL.white, 11.5);
-    // ---- D5 续流二极管：SW 节点 → PGND，阴极朝上 ----
-    ctx.strokeStyle = !on ? COL.warn : COL.dim; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(d5X, swPinY); ctx.lineTo(d5X, 205); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(d5X, 219); ctx.lineTo(d5X, yGND); ctx.stroke();
-    ctx.fillStyle = !on ? COL.warn : 'transparent';
-    ctx.beginPath(); ctx.moveTo(d5X - 8, 219); ctx.lineTo(d5X + 8, 219); ctx.lineTo(d5X, 205);
-    ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(d5X - 8, 205); ctx.lineTo(d5X + 8, 205); ctx.stroke();
-    label(ctx, 'D5 SS34', d5X + 14, 222, !on ? COL.warn : COL.dim, 10, 'left');
-    // ---- 反馈分压：Vout → R15 → FB → R17 → PGND ----
-    line(fbX, swPinY, fbX, 170, 1.5);
-    dot(fbX, swPinY);
-    resistorV(ctx, fbX, 170, 35, 'R15 100k', false);
-    line(fbX, 205, fbX, 215, 1.5);
-    dot(fbX, 210);
-    resistorV(ctx, fbX, 215, 35, 'R17 10k', false);
-    line(fbX, 250, fbX, yGND, 1.5);
-    dot(fbX, yGND);
-    line(fbX, 210, 330, 210, 1.5);             // 中点抽头 → FB 引脚
-    line(330, 210, 330, 190, 1.5);
-    label(ctx, '反馈分压', 348, 243, COL.fb, 9.5);
-    // ---- 输出电容 ----
-    capV(ctx, 580, swPinY, yGND, '');
-    label(ctx, 'C23 10μF', 564, 210, COL.dim, 10, 'right');
-    capV(ctx, 610, swPinY, yGND, '');
-    label(ctx, 'C24', 624, 210, COL.dim, 10, 'left');
-    dot(580, swPinY); dot(580, yGND); dot(610, swPinY); dot(610, yGND);
-    // ---- 负载 ----
-    ctx.fillStyle = COL.boxFill; ctx.strokeStyle = COL.grid; ctx.lineWidth = 1.5;
-    ctx.fillRect(655, 190, 50, 70); ctx.strokeRect(655, 190, 50, 70);
-    label(ctx, '负载', 680, 225, COL.dim, 11);
-    line(680, swPinY, 680, 190, 1.5);
-    line(680, 260, 680, yGND, 1.5);
-    dot(680, swPinY); dot(680, yGND);
-    // ---- 板上电源链 ----
-    label(ctx, '板上电源链', 722, 42, COL.white, 12);
-    const boxes = [
-      [600, 50, 'VBUS', '24V'],
-      [690, 50, 'Buck', '12V 驱动'],
-      [780, 50, 'LDO', '3.3V MCU']
-    ];
-    boxes.forEach(([x, y, a, b]) => {
-      ctx.fillStyle = COL.boxFill; ctx.strokeStyle = COL.grid;
-      ctx.fillRect(x, y, 64, 38); ctx.strokeRect(x, y, 64, 38);
-      label(ctx, a, x + 32, y + 12, COL.white, 11);
-      label(ctx, b, x + 32, y + 28, COL.dim, 9.5);
-    });
-    arrow(ctx, 666, 69, 688, 69, COL.fb, 1.5, 6);
-    arrow(ctx, 756, 69, 778, 69, COL.fb, 1.5, 6);
-    // ---- 回路（全正交、沿元件走、闭合）----
-    if (on) {
-      const loop = [[50, yIn], [112, yIn], [112, 130], [icX, 130], [swX, 130], [swX, swPinY], [250, swPinY], [l1X - 16, swPinY], [l1X + 16, swPinY], [680, swPinY], [680, yGND], [50, yGND], [50, yIn]];
-      flowPath(ctx, loop, t, COL.good, { nArrows: 4, nDots: 5 });
-      badges(ctx, [[85, yIn, '①'], [225, swPinY, '②'], [370, swPinY, '③'], [720, 225, '④'], [480, yGND, '⑤']], COL.good);
-      label(ctx, '开关导通：① VBUS → ② SW → ③ L1 → ④ 负载 → ⑤ PGND，电感储能', 430, 306, COL.good, 11.5);
-      label(ctx, '占空比 D = Vout/Vbus = 12/24 = 50%', 430, 324, COL.warn, 11.5);
-    } else {
-      const loop = [[d5X, yGND], [d5X, swPinY], [l1X - 16, swPinY], [l1X + 16, swPinY], [680, swPinY], [680, yGND], [d5X, yGND]];
-      flowPath(ctx, loop, t, COL.warn, { nArrows: 3, nDots: 4 });
-      badges(ctx, [[d5X, 246, '①'], [370, swPinY, '②'], [530, swPinY, '③'], [700, yGND, '④']], COL.warn);
-      label(ctx, '开关关断：PGND → ① D5 续流 → ② SW → L1 → ③ 负载 → ④ PGND，输出不断流', 430, 306, COL.warn, 11.5);
-      label(ctx, '电感电流不能突变，D5 给它留了一条回路', 430, 324, COL.dim, 11);
-    }
-  }
-  /* 默认暂停：只有点「▶ 播放」才推进时间，静止态保留一帧静态画面（2026-09-26） */
-  const player = makePlayer('btn-buck-play');
-  let tAcc = 0, tPrevTick = 0;
-  function tick(ts) {
-    if (!tPrevTick) tPrevTick = ts;
-    if (player.playing) tAcc += (ts - tPrevTick) / 1000;
-    tPrevTick = ts;
-    draw(tAcc);
-    requestAnimationFrame(tick);
-  }
-  requestAnimationFrame(tick);
-})();
-
-/* ============================================================
-   图形放大灯箱：点击任意动画画布 → 全屏放大查看（动画继续播放）
+   图形放大灯箱：对接 Viz.resizeForLightbox 高精升采样 & 自动注入放大入口
    ============================================================ */
 (function lightbox() {
   const lb = document.getElementById('lightbox');
   const closeBtn = document.getElementById('lightbox-close');
   if (!lb || !closeBtn) return;
-  let origin = null; // 记录画布原来的位置，关闭时还原
+  let origin = null;
 
-  document.querySelectorAll('.viz-block canvas').forEach(cv => {
-    cv.title = '点击放大查看';
-    cv.addEventListener('click', () => {
-      if (origin) return;
-      origin = { parent: cv.parentNode, next: cv.nextSibling };
-      lb.appendChild(cv);
-      // 按视口可用空间等比放大（最多 2.4 倍）
-      const scale = Math.min(
-        (window.innerWidth * 0.92) / cv.width,
-        (window.innerHeight * 0.82) / cv.height,
-        2.4
-      );
-      cv.style.width = Math.round(cv.width * scale) + 'px';
-      cv.style.height = Math.round(cv.height * scale) + 'px';
-      lb.classList.add('open');
-      lb.setAttribute('aria-hidden', 'false');
-    });
-  });
+  function openLightbox(cv) {
+    if (origin || !cv) return;
+    origin = { parent: cv.parentNode, next: cv.nextSibling };
+    lb.appendChild(cv);
+
+    const lw = parseFloat(cv.dataset.lw) || parseFloat(cv.getAttribute('width')) || cv.width;
+    const lh = parseFloat(cv.dataset.lh) || parseFloat(cv.getAttribute('height')) || cv.height;
+    const scale = Math.min(
+      (window.innerWidth * 0.92) / lw,
+      (window.innerHeight * 0.82) / lh,
+      2.4
+    );
+
+    if (window.Viz && typeof window.Viz.resizeForLightbox === 'function') {
+      window.Viz.resizeForLightbox(cv, scale);
+    } else {
+      cv.style.width = Math.round(lw * scale) + 'px';
+      cv.style.height = Math.round(lh * scale) + 'px';
+    }
+    lb.classList.add('open');
+    lb.setAttribute('aria-hidden', 'false');
+  }
 
   function close() {
     if (!origin) return;
     const cv = lb.querySelector('canvas');
     if (cv) {
-      cv.style.width = '';
-      cv.style.height = '';
       origin.parent.insertBefore(cv, origin.next);
+      if (window.Viz && typeof window.Viz.resizeForLightbox === 'function') {
+        window.Viz.resizeForLightbox(cv, 0);
+      } else {
+        cv.style.width = '';
+        cv.style.height = '';
+      }
     }
     lb.classList.remove('open');
     lb.setAttribute('aria-hidden', 'true');
     origin = null;
   }
 
+  document.querySelectorAll('.viz-block canvas').forEach(cv => {
+    cv.title = '点击放大查看';
+    cv.addEventListener('click', () => openLightbox(cv));
+  });
+
+  // 为全站所有 .viz-block 自动补齐右上角「全屏放大」按钮
+  document.querySelectorAll('.viz-block').forEach(block => {
+    const firstCv = block.querySelector('canvas');
+    if (!firstCv || block.querySelector('.viz-zoom-btn')) return;
+    const zBtn = uiEl('button', {
+      type: 'button',
+      class: 'viz-zoom-btn',
+      title: '全屏高清放大查看',
+      text: '⤢ 放大'
+    });
+    zBtn.dataset.vizZoomBound = '1';
+    zBtn.addEventListener('click', e => {
+      e.stopPropagation();
+      openLightbox(firstCv);
+    });
+    block.insertBefore(zBtn, block.firstChild);
+  });
+
   lb.addEventListener('click', e => { if (e.target !== lb.querySelector('canvas')) close(); });
   closeBtn.addEventListener('click', e => { e.stopPropagation(); close(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
-})();
-
-
-
-/* ============================================================
-   图 8-2：电流采样换算链（分流电阻 → 运放 → 偏置 → ADC → 安培）
-   ============================================================ */
-(function currChain() {
-  const c = setupCanvas('cv-curr-chain');
-  if (!c) return;
-  const { ctx, w, h } = c;
-
-  const RSH = 0.005, GAIN = 30, VREF = 3.3, VOFF = 1.65, FS = 4095;
-  const MA_PER_LSB = VREF * 1000 / FS / GAIN / RSH;   // ≈ 5.37 mA
-
-  const iSlider = document.getElementById('cc-i');
-  const sweepBtn = document.getElementById('btn-cc-sweep');
-  const readout = document.getElementById('cc-readout');
-
-  let I = 4.5, sweeping = false, sweepT = 0;
-  if (iSlider) iSlider.addEventListener('input', () => { I = +iSlider.value / 10; sweeping = false; });
-  if (sweepBtn) sweepBtn.addEventListener('click', () => {
-    sweeping = !sweeping; sweepT = 0;
-    sweepBtn.textContent = sweeping ? '⏸ 停止扫描' : '▶ 扫一遍 −10A→+10A';
-    sweepBtn.classList.toggle('active', sweeping);
-  });
-
-  function rrect(x, y, ww, hh, r) {
-    ctx.beginPath();
-    ctx.moveTo(x + r, y); ctx.lineTo(x + ww - r, y); ctx.quadraticCurveTo(x + ww, y, x + ww, y + r);
-    ctx.lineTo(x + ww, y + hh - r); ctx.quadraticCurveTo(x + ww, y + hh, x + ww - r, y + hh);
-    ctx.lineTo(x + r, y + hh); ctx.quadraticCurveTo(x, y + hh, x, y + hh - r);
-    ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
-    ctx.closePath();
-  }
-
-  function box(x, y, ww, hh, title, value, color) {
-    ctx.fillStyle = COL.boxFill; ctx.strokeStyle = color; ctx.lineWidth = 1.6;
-    rrect(x, y, ww, hh, 9); ctx.fill(); ctx.stroke();
-    label(ctx, title, x + ww / 2, y + 18, COL.dim, 11.5);
-    label(ctx, value, x + ww / 2, y + hh / 2 + 10, color, 16);
-  }
-
-  function draw() {
-    ctx.clearRect(0, 0, w, h);
-    const Ush = I * RSH * 1000;                       // mV
-    const Vout = VOFF - I * RSH * GAIN;               // V（反相 + 偏置）
-    const code = Math.max(0, Math.min(FS, Math.round(Vout / VREF * FS)));
-    const Iback = (2048 - code) * MA_PER_LSB / 1000;  // A
-
-    const bw = 148, bh = 84, y0 = 78, gap = 34;
-    const xs = [40, 40 + bw + gap, 40 + 2 * (bw + gap), 40 + 3 * (bw + gap), 40 + 4 * (bw + gap)];
-    box(xs[0], y0, bw, bh, '① 相电流 I', I.toFixed(2) + ' A', COL.white);
-    box(xs[1], y0, bw, bh, '② 分流电阻 5 mΩ', Ush.toFixed(1) + ' mV', COL.a);
-    box(xs[2], y0, bw, bh, '③ 运放 ×30 反相+偏置', Vout.toFixed(3) + ' V', COL.b);
-    box(xs[3], y0, bw, bh, '④ ADC 12bit / 3.3V', 'code = ' + code, COL.c);
-    box(xs[4], y0, bw, bh, '⑤ 减零点 ×5.37mA', Iback.toFixed(2) + ' A', COL.accent);
-
-    for (let i = 0; i < 4; i++) {
-      arrow(ctx, xs[i] + bw + 3, y0 + bh / 2, xs[i + 1] - 4, y0 + bh / 2, COL.dim, 2, 7);
-    }
-
-    /* --- ADC 输入电压标尺 --- */
-    const sx = 60, sy = 236, sw = w - 200, sh = 34;
-    ctx.fillStyle = COL.grid; ctx.globalAlpha = 0.5;
-    rrect(sx, sy, sw, sh, 6); ctx.fill(); ctx.globalAlpha = 1;
-    // 零电流位置
-    const frac = Math.max(0, Math.min(1, Vout / VREF));
-    const g = ctx.createLinearGradient(sx, 0, sx + sw, 0);
-    g.addColorStop(0, COL.a); g.addColorStop(0.5, COL.accent); g.addColorStop(1, COL.b);
-    ctx.fillStyle = g; ctx.globalAlpha = 0.85;
-    rrect(sx, sy, sw * frac, sh, 6); ctx.fill(); ctx.globalAlpha = 1;
-    ctx.strokeStyle = COL.dim; ctx.lineWidth = 1;
-    rrect(sx, sy, sw, sh, 6); ctx.stroke();
-    // 1.65V 中点线
-    ctx.setLineDash([3, 3]); ctx.strokeStyle = COL.white; ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.moveTo(sx + sw * 0.5, sy - 8); ctx.lineTo(sx + sw * 0.5, sy + sh + 8); ctx.stroke();
-    ctx.setLineDash([]);
-    label(ctx, '1.65 V（零点 2048）', sx + sw * 0.5, sy - 16, COL.white, 11.5);
-    label(ctx, '0 V', sx, sy + sh + 18, COL.dim, 11);
-    label(ctx, '3.3 V', sx + sw, sy + sh + 18, COL.dim, 11);
-    label(ctx, 'ADC 输入电压范围', sx - 6, sy + sh / 2, COL.dim, 11.5, 'right');
-    // 当前值游标
-    ctx.fillStyle = COL.white;
-    ctx.beginPath();
-    ctx.moveTo(sx + sw * frac, sy - 3); ctx.lineTo(sx + sw * frac - 5, sy - 11); ctx.lineTo(sx + sw * frac + 5, sy - 11);
-    ctx.closePath(); ctx.fill();
-
-    /* --- 关键点提示 --- */
-    const notes = [
-      '零电流 ⇒ code = 2048（不是 0）',
-      '电流为正 ⇒ 运放反相 ⇒ code 减小',
-      '1 LSB = ' + MA_PER_LSB.toFixed(2) + ' mA，±10 A 量程约 11 bit'
-    ];
-    notes.forEach((t, i) => label(ctx, '· ' + t, w - 130, 250 + i * 22, COL.dim, 11.5, 'left'));
-
-    if (readout) {
-      readout.textContent = `I=${I.toFixed(2)} A → U=${Ush.toFixed(1)} mV → Vout=${Vout.toFixed(3)} V → code=${code} → 回算 ${Iback.toFixed(2)} A`;
-    }
-  }
-
-  let last = null;
-  function tick(ts) {
-    if (last === null) last = ts;
-    const dt = (ts - last) / 1000; last = ts;
-    if (sweeping) {
-      sweepT += dt / 6;
-      if (sweepT > 1) { sweepT = 0; sweeping = false; if (sweepBtn) { sweepBtn.textContent = '▶ 扫一遍 −10A→+10A'; sweepBtn.classList.remove('active'); } }
-      I = -10 + 20 * sweepT;
-      if (iSlider) iSlider.value = Math.round(I * 10);
-    }
-    draw();
-    requestAnimationFrame(tick);
-  }
-  requestAnimationFrame(tick);
-})();
-
-/* ============================================================
-   图 8-3：三环软件分频调度（20k / 4k / 1.33k）
-   ============================================================ */
-(function sched() {
-  const c = setupCanvas('cv-sched');
-  if (!c) return;
-  const { ctx, w, h } = c;
-
-  const X0 = 118, X1 = w - 40;
-  const rows = [
-    { y: 96, name: '电流环', div: 1, color: COL.a, note: '20 kHz · 50 µs · 每个 ADC 中断都跑' },
-    { y: 168, name: '速度环', div: 5, color: COL.b, note: '4 kHz · 250 µs · 每 5 个电流环' },
-    { y: 240, name: '位置环', div: 15, color: COL.c, note: '1.33 kHz · 750 µs · 每 3 个速度环' }
-  ];
-  const NBEAT = 30;   // 显示的节拍数
-
-  let beat = 0, playing = false;
-  const playBtn = document.getElementById('btn-sc-play');
-  if (playBtn) { playBtn.textContent = '▶ 播放'; playBtn.classList.remove('active'); }
-  const slider = document.getElementById('sc-time');
-  const readout = document.getElementById('sc-readout');
-  if (playBtn) playBtn.addEventListener('click', () => {
-    playing = !playing;
-    playBtn.textContent = playing ? '⏸ 暂停' : '▶ 播放';
-    playBtn.classList.toggle('active', playing);
-  });
-  if (slider) slider.addEventListener('input', () => { beat = +slider.value; });
-
-  function draw() {
-    ctx.clearRect(0, 0, w, h);
-    const dx = (X1 - X0) / NBEAT;
-    const cur = Math.floor(beat) % NBEAT;
-
-    rows.forEach(r => {
-      label(ctx, r.name, X0 - 16, r.y - 14, r.color, 13, 'right');
-      label(ctx, r.note, X0 - 16, r.y + 4, COL.dim, 10.5, 'right');
-      // 基线
-      ctx.strokeStyle = COL.grid; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(X0, r.y + 18); ctx.lineTo(X1, r.y + 18); ctx.stroke();
-      for (let i = 0; i < NBEAT; i++) {
-        const x = X0 + dx * (i + 0.5);
-        const on = (i % r.div === 0);
-        if (!on) {
-          ctx.fillStyle = COL.grid;
-          ctx.beginPath(); ctx.arc(x, r.y + 18, 2.5, 0, TAU); ctx.fill();
-          continue;
-        }
-        const isCur = (i === cur);
-        ctx.strokeStyle = r.color; ctx.lineWidth = isCur ? 3.4 : 2.2;
-        ctx.beginPath(); ctx.moveTo(x, r.y + 18); ctx.lineTo(x, r.y - 6); ctx.stroke();
-        ctx.fillStyle = r.color;
-        ctx.beginPath(); ctx.arc(x, r.y - 6, isCur ? 5 : 3.4, 0, TAU); ctx.fill();
-        if (isCur) {
-          ctx.globalAlpha = 0.25; ctx.fillStyle = r.color;
-          ctx.beginPath(); ctx.arc(x, r.y - 6, 11, 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
-        }
-      }
-    });
-
-    // 执行游标
-    const xc = X0 + dx * (cur + 0.5);
-    ctx.strokeStyle = COL.white; ctx.lineWidth = 1.2; ctx.globalAlpha = 0.7;
-    ctx.beginPath(); ctx.moveTo(xc, 52); ctx.lineTo(xc, 272); ctx.stroke();
-    ctx.globalAlpha = 1;
-
-    // 底部说明
-    label(ctx, '← 时间', X0, 292, COL.dim, 11, 'left');
-    label(ctx, '一次 ADC 注入中断 = 一个节拍（50 µs）；速度环/位置环靠计数器分频挂在同一个中断里', (X0 + X1) / 2, 292, COL.dim, 11.5);
-
-    if (readout) {
-      const i = Math.floor(beat) % NBEAT;
-      const tasks = ['电流环'];
-      if (i % 5 === 0) tasks.push('速度环');
-      if (i % 15 === 0) tasks.push('位置环');
-      readout.textContent = `节拍 #${i}（t=${(i * 0.05).toFixed(2)} ms）→ 本次执行：${tasks.join(' + ')}`;
-    }
-  }
-
-  let last = null;
-  function tick(ts) {
-    if (last === null) last = ts;
-    const dt = (ts - last) / 1000; last = ts;
-    if (playing) {
-      beat += dt * 6;                      // 每秒 6 个节拍
-      if (beat >= 600) beat = 0;
-      if (slider) slider.value = Math.floor(beat);
-    }
-    draw();
-    requestAnimationFrame(tick);
-  }
-  requestAnimationFrame(tick);
-})();
-
-/* ============================================================
-   第 8 章 v2：STM32G4 外设时序（重做）
-   图 8-1：TIM1 中心对齐全景（三角波/CH1/CH1N/MOS状态/OC4REF/ADC注入）
-   ============================================================ */
-(function tim1Timing() {
-  const c = setupCanvas('cv-tim1-timing');
-  if (!c) return;
-  const { ctx, w, h } = c;
-
-  const ARR  = 4249;         // 自动重装载寄存器
-  const PSC  = 0;            // 预分频器
-  const FCK  = 170e6;        // 定时器时钟 = SYSCLK
-  const TPWM = 50;           // 一个 PWM 周期 50 us
-  const CCR4 = ARR - 3;      // 扳机通道比较值
-
-  const X0 = 130, X1 = w - 92;  // 左侧留 130px 给刻度文字, 右侧留 92px, 防止文字被裁
-  const R = {
-    tri   : { top: 66,  bot: 186 },
-    ch1   : { hi: 218,  lo: 250  },
-    ch1n  : { hi: 274,  lo: 306  },
-    mos   : { y: 332,   h: 30    },
-    oc4   : { hi: 392,  lo: 420  },
-    adc   : { y: 446,   h: 44    },
-    axis  : 512,
-    legend: 576
-  };
-
-  const xOf    = phi => X0 + phi * (X1 - X0);
-  const cntOf  = phi => ARR * (1 - Math.abs(2 * phi - 1));   // 三角波 0→ARR→0
-  const yTri   = cnt => R.tri.bot - (cnt / ARR) * (R.tri.bot - R.tri.top);
-
-  let phi = 0.5, playing = false, slow = false, dtC = 40, duty = 68;
-  const CCR1 = () => Math.round(duty / 100 * ARR);
-
-  /* MOS 桥臂状态: 2=上管ON 1=死区(两管都关) 0=下管ON */
-  function mosState(p) {
-    const d = cntOf(p) - CCR1();
-    if (Math.abs(d) <= dtC / 2) return 1;
-    return d < 0 ? 2 : 0;
-  }
-  const ch1On  = p => mosState(p) === 2;
-  const ch1nOn = p => mosState(p) === 0;
-
-  const playBtn = document.getElementById('btn-t1-play');
-  if (playBtn) { playBtn.textContent = '▶ 播放'; playBtn.classList.remove('active'); }
-  const slowBtn = document.getElementById('btn-t1-slow');
-  const tSlider = document.getElementById('t1-time');
-  const dSlider = document.getElementById('t1-dt');
-  const uSlider = document.getElementById('t1-duty');
-  const readout = document.getElementById('t1-readout');
-
-  if (playBtn) playBtn.addEventListener('click', () => {
-    playing = !playing;
-    playBtn.textContent = playing ? '⏸ 暂停' : '▶ 播放';
-    playBtn.classList.toggle('active', playing);
-  });
-  if (slowBtn) slowBtn.addEventListener('click', () => {
-    slow = !slow;
-    slowBtn.textContent = slow ? '🐢 慢放中 ×0.15' : '🐢 慢放 ×0.15';
-    slowBtn.classList.toggle('active', slow);
-  });
-  if (tSlider) tSlider.addEventListener('input', () => { phi = +tSlider.value / 1000; });
-  if (dSlider) dSlider.addEventListener('input', () => { dtC = +dSlider.value; });
-  if (uSlider) uSlider.addEventListener('input', () => { duty = +uSlider.value; });
-
-  function rrect(x, y, ww, hh, r) {
-    ctx.beginPath();
-    ctx.moveTo(x + r, y); ctx.lineTo(x + ww - r, y); ctx.quadraticCurveTo(x + ww, y, x + ww, y + r);
-    ctx.lineTo(x + ww, y + hh - r); ctx.quadraticCurveTo(x + ww, y + hh, x + ww - r, y + hh);
-    ctx.lineTo(x + r, y + hh); ctx.quadraticCurveTo(x, y + hh, x, y + hh - r);
-    ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
-    ctx.closePath();
-  }
-  function rrectFill(x, y, ww, hh, r, fill) {
-    ctx.save(); ctx.fillStyle = fill; rrect(x, y, ww, hh, r); ctx.fill(); ctx.restore();
-  }
-  /* 数字波形 */
-  function digi(row, onFn, color) {
-    ctx.strokeStyle = color; ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    let prev = null;
-    for (let i = 0; i <= 1200; i++) {
-      const p = i / 1200, x = xOf(p), y = onFn(p) ? row.hi : row.lo;
-      if (prev === null) ctx.moveTo(x, y);
-      else if (prev !== y) { ctx.lineTo(x, prev); ctx.lineTo(x, y); }
-      else ctx.lineTo(x, y);
-      prev = y;
-    }
-    ctx.stroke();
-  }
-  function baseLine(y) {
-    ctx.strokeStyle = COL.grid; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(X0 - 22, y); ctx.lineTo(X1 + 6, y); ctx.stroke();
-  }
-
-  function draw() {
-    ctx.clearRect(0, 0, w, h);
-    const ccr1 = CCR1();
-    const dtNs = dtC * (2 / FCK) * 1e9;
-
-    /* ---------- 采样窗口底纹: 三相下管全通区域 ---------- */
-    const winPhi = (ARR - ccr1 + dtC / 2) / (2 * ARR);       // 半宽(以 phi 计)
-    ctx.save();
-    ctx.fillStyle = COL.accent; ctx.globalAlpha = 0.10;
-    ctx.fillRect(xOf(0.5 - winPhi), R.tri.top - 12, xOf(winPhi) - xOf(-winPhi) + (xOf(winPhi) - xOf(0)), R.adc.y + R.adc.h - R.tri.top + 16);
-    ctx.restore();
-    ctx.setLineDash([4, 4]); ctx.strokeStyle = COL.accent; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(xOf(0.5), R.tri.top - 12); ctx.lineTo(xOf(0.5), R.adc.y + R.adc.h + 4); ctx.stroke();
-    ctx.setLineDash([]);
-    label(ctx, '采样窗口：三相下管全通', xOf(0.5), R.tri.top - 22, COL.accent, 12);
-
-    /* ---------- ① 计数器三角波 ---------- */
-    label(ctx, '① 计数器 CNT（中心对齐模式 1：上数到 ARR 再下数）', 14, R.tri.top - 22, COL.white, 12.5, 'left');
-    baseLine(R.tri.bot + 6);
-    // ARR 参考线
-    ctx.setLineDash([3, 3]); ctx.strokeStyle = COL.dim; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(X0 - 22, R.tri.top); ctx.lineTo(X1 + 6, R.tri.top); ctx.stroke();
-    ctx.setLineDash([]);
-    // CCR1 比较线
-    ctx.setLineDash([5, 4]); ctx.strokeStyle = COL.a; ctx.lineWidth = 1.4; ctx.globalAlpha = 0.85;
-    ctx.beginPath(); ctx.moveTo(X0, yTri(ccr1)); ctx.lineTo(X1, yTri(ccr1)); ctx.stroke();
-    ctx.globalAlpha = 1; ctx.setLineDash([]);
-    // 三角波
-    ctx.beginPath();
-    for (let i = 0; i <= 500; i++) { const p = i / 500; i ? ctx.lineTo(xOf(p), yTri(cntOf(p))) : ctx.moveTo(xOf(p), yTri(cntOf(p))); }
-    ctx.strokeStyle = COL.white; ctx.lineWidth = 2.2; ctx.stroke();
-    label(ctx, 'ARR=' + ARR, X0 - 12, R.tri.top, COL.dim, 11, 'right');
-    label(ctx, '0', X0 - 12, R.tri.bot, COL.dim, 11, 'right');
-    label(ctx, 'CCR1=' + ccr1, X1 + 10, yTri(ccr1), COL.a, 11, 'left');
-    label(ctx, '上数 →', xOf(0.25), R.tri.bot + 20, COL.dim, 11);
-    label(ctx, '← 下数', xOf(0.75), R.tri.bot + 20, COL.dim, 11);
-
-    /* ---------- ②③ 互补输出 ---------- */
-    label(ctx, '② CH1 → A 相上管栅极', 14, R.ch1.hi - 14, COL.a, 12, 'left');
-    label(ctx, '③ CH1N → A 相下管栅极', 14, R.ch1n.hi - 14, COL.b, 12, 'left');
-    [R.ch1, R.ch1n].forEach(r => { baseLine(r.hi); baseLine(r.lo); });
-    digi(R.ch1, ch1On, COL.a);
-    digi(R.ch1n, ch1nOn, COL.b);
-    label(ctx, 'ON', X0 - 12, R.ch1.hi, COL.dim, 10.5, 'right');
-    label(ctx, 'OFF', X0 - 12, R.ch1.lo, COL.dim, 10.5, 'right');
-    label(ctx, '上管通', X1 + 10, R.ch1.hi, COL.a, 10.5, 'left');
-    label(ctx, '下管通', X1 + 10, R.ch1n.hi, COL.b, 10.5, 'left');
-
-    /* ---------- ④ MOS 桥臂实际状态带 ---------- */
-    label(ctx, '④ A 相桥臂实际状态', 14, R.mos.y - 12, COL.white, 12, 'left');
-    const seg = 900;
-    for (let i = 0; i < seg; i++) {
-      const p0 = i / seg, p1 = (i + 1) / seg, s = mosState(p0);
-      const fill = s === 2 ? COL.a : (s === 1 ? COL.warn : COL.b);
-      rrectFill(xOf(p0) - 0.6, R.mos.y, xOf(p1) - xOf(p0) + 1.2, R.mos.h, 3, fill);
-    }
-    ctx.globalAlpha = 0.9;
-    label(ctx, '上管 ON', xOf(0.14), R.mos.y + R.mos.h / 2, COL.white, 11.5);
-    label(ctx, '死区 两管都关', xOf(0.5) + 0, R.mos.y + R.mos.h / 2 - 22, COL.white, 10.5);
-    label(ctx, '下管 ON', xOf(0.5), R.mos.y + R.mos.h / 2, COL.white, 11.5);
-    label(ctx, '上管 ON', xOf(0.86), R.mos.y + R.mos.h / 2, COL.white, 11.5);
-    ctx.globalAlpha = 1;
-    label(ctx, '状态', X0 - 12, R.mos.y + R.mos.h / 2, COL.dim, 10.5, 'right');
-
-    /* ---------- ⑤ OC4REF 扳机 ---------- */
-    label(ctx, '⑤ CH4 的 OC4REF（Mode2, CCR4=ARR−3，无物理引脚）', 14, R.oc4.hi - 14, COL.warn, 12, 'left');
-    baseLine(R.oc4.hi); baseLine(R.oc4.lo);
-    digi(R.oc4, p => cntOf(p) > CCR4, COL.warn);
-    label(ctx, '扳机脉冲', X1 + 10, R.oc4.hi, COL.warn, 10.5, 'left');
-    const trigPhi = 0.5 - 3 / (2 * ARR);
-    arrow(ctx, xOf(trigPhi), R.oc4.hi - 3, xOf(trigPhi), R.oc4.lo + 14, COL.warn, 2, 7);
-    label(ctx, '↑ ADC 注入触发', xOf(trigPhi) + 46, R.oc4.lo + 16, COL.warn, 11, 'left');
-
-    /* ---------- ⑥ ADC 注入全过程(时间已放大) ---------- */
-    label(ctx, '⑥ ADC 注入转换（此段时间已放大 ≈200×）', 14, R.adc.y - 12, COL.white, 12, 'left');
-    const ax = xOf(trigPhi);
-    ctx.save();
-    ctx.strokeStyle = COL.dim; ctx.setLineDash([2, 3]); ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(ax, R.oc4.lo); ctx.lineTo(ax, R.adc.y + R.adc.h + 6); ctx.stroke();
-    ctx.restore();
-    const bw1 = 34, bw2 = 62;                          // 采样 / 转换 示意宽度
-    rrectFill(ax + 2, R.adc.y + 6, bw1, R.adc.h - 14, 4, COL.c);
-    label(ctx, '采样', ax + 2 + bw1 / 2, R.adc.y + 20, COL.white, 10.5);
-    label(ctx, '59 ns', ax + 2 + bw1 / 2, R.adc.y + 34, COL.dim, 9.5);
-    rrectFill(ax + 2 + bw1 + 3, R.adc.y + 6, bw2, R.adc.h - 14, 4, COL.dq);
-    label(ctx, '12bit 逐次逼近', ax + 2 + bw1 + 3 + bw2 / 2, R.adc.y + 20, COL.white, 10.5);
-    label(ctx, '≈353 ns', ax + 2 + bw1 + 3 + bw2 / 2, R.adc.y + 34, COL.dim, 9.5);
-    ctx.fillStyle = COL.warn;
-    ctx.beginPath(); ctx.arc(ax + 2 + bw1 + 3 + bw2 + 12, R.adc.y + R.adc.h / 2, 5, 0, TAU); ctx.fill();
-    label(ctx, 'JEOC 中断 → 电流环开始跑', ax + 2 + bw1 + 3 + bw2 + 20, R.adc.y + R.adc.h / 2, COL.warn, 11, 'left');
-    label(ctx, '此刻：三相下管全通，分流电阻上的电流 = 相电流', ax + 2, R.axis - 10, COL.accent, 11, 'left');
-
-    /* ---------- 时间轴 ---------- */
-    ctx.strokeStyle = COL.grid; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(X0, R.axis); ctx.lineTo(X1, R.axis); ctx.stroke();
-    for (let k = 0; k <= 4; k++) {
-      const x = xOf(k / 4);
-      ctx.beginPath(); ctx.moveTo(x, R.axis); ctx.lineTo(x, R.axis + 5); ctx.stroke();
-      if (k === 4) continue;   // 50 µs 刻度略去, 避免与右侧说明文字重叠
-      label(ctx, (k * TPWM / 4).toFixed(1) + ' µs', x, R.axis + 16, COL.dim, 10.5);
-    }
-    label(ctx, '一个 PWM 周期 = 2×ARR = 8500 个计数 = 50 µs @170 MHz（PSC=0）', X1, R.axis + 34, COL.dim, 10.5, 'right');
-
-    /* ---------- 游标 + 读数 ---------- */
-    const xc = xOf(phi), cntNow = Math.round(cntOf(phi));
-    ctx.strokeStyle = COL.white; ctx.lineWidth = 1.4; ctx.globalAlpha = 0.8;
-    ctx.beginPath(); ctx.moveTo(xc, R.tri.top - 12); ctx.lineTo(xc, R.axis); ctx.stroke();
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = COL.white;
-    ctx.beginPath(); ctx.arc(xc, yTri(cntOf(phi)), 4.5, 0, TAU); ctx.fill();
-
-    /* ---------- 图例 ---------- */
-    const lg = [['上管导通', COL.a], ['死区(两管都关)', COL.warn], ['下管导通', COL.b]];
-    let lx = X0 - 60;
-    lg.forEach(([t, col]) => {
-      rrectFill(lx, R.legend - 7, 16, 14, 3, col);
-      label(ctx, t, lx + 22, R.legend, COL.dim, 11, 'left');
-      lx += 22 + t.length * 11 + 26;
-    });
-
-    if (readout) {
-      const st = mosState(phi);
-      const txt = st === 2 ? '上管导通（电流经上管流入电机）'
-                : st === 1 ? '死区：上下管都关断（体二极管续流）'
-                : '下管导通（分流电阻上有相电流）';
-      readout.textContent = `t=${(phi * TPWM).toFixed(1)} µs | CNT=${cntNow} | CCR1=${ccr1} | ${txt} | 死区 ${dtC}→${dtNs.toFixed(0)} ns | 占空比 ${(duty).toFixed(0)}%`;
-    }
-  }
-
-  let last = null;
-  function tick(ts) {
-    if (last === null) last = ts;
-    const dt = (ts - last) / 1000; last = ts;
-    if (playing) {
-      phi += dt / (slow ? 20 : 3);
-      if (phi > 1) phi -= 1;
-      if (tSlider) tSlider.value = Math.round(phi * 1000);
-    }
-    draw();
-    requestAnimationFrame(tick);
-  }
-  requestAnimationFrame(tick);
-})();
-
-/* ============================================================
-   图 8-2：PSC / ARR / CCR / CNT 四个寄存器到底是干什么的
-   ============================================================ */
-(function regConcept() {
-  const c = setupCanvas('cv-psc-arr');
-  if (!c) return;
-  const { ctx, w, h } = c;
-  const FCK = 170e6;
-
-  let psc = 0, arr = 4249, duty = 68;
-  const sP = document.getElementById('rg-psc');
-  const sA = document.getElementById('rg-arr');
-  const sD = document.getElementById('rg-duty');
-  const ro = document.getElementById('rg-readout');
-  if (sP) sP.addEventListener('input', () => { psc = +sP.value; });
-  if (sA) sA.addEventListener('input', () => { arr = +sA.value; });
-  if (sD) sD.addEventListener('input', () => { duty = +sD.value; });
-
-  function rrect(x, y, ww, hh, r) {
-    ctx.beginPath();
-    ctx.moveTo(x + r, y); ctx.lineTo(x + ww - r, y); ctx.quadraticCurveTo(x + ww, y, x + ww, y + r);
-    ctx.lineTo(x + ww, y + hh - r); ctx.quadraticCurveTo(x + ww, y + hh, x + ww - r, y + hh);
-    ctx.lineTo(x + r, y + hh); ctx.quadraticCurveTo(x, y + hh, x, y + hh - r);
-    ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
-    ctx.closePath();
-  }
-
-  function card(x, y, ww, hh, name, val, sub, color) {
-    ctx.save();
-    ctx.fillStyle = COL.boxFill; ctx.strokeStyle = color; ctx.lineWidth = 1.8;
-    rrect(x, y, ww, hh, 9); ctx.fill(); ctx.stroke();
-    ctx.restore();
-    label(ctx, name, x + ww / 2, y + 17, color, 13);
-    label(ctx, val,  x + ww / 2, y + 40, COL.white, 17);
-    label(ctx, sub,  x + ww / 2, y + 60, COL.dim, 10.5);
-  }
-
-  function draw() {
-    ctx.clearRect(0, 0, w, h);
-    const fck   = FCK / (psc + 1);
-    const fpwm  = fck / (2 * (arr + 1));
-    const ccr   = Math.round(duty / 100 * arr);
-    const okHz  = Math.abs(fpwm - 20000) < 1;
-
-    /* 四张卡片 */
-    const cw = 196, chh = 82, cy = 22, gap = 22;
-    const xs = [26, 26 + (cw + gap), 26 + 2 * (cw + gap), 26 + 3 * (cw + gap)];
-    card(xs[0], cy, cw, chh, 'PSC  预分频器', String(psc), '把 170 MHz 分给计数器', COL.c);
-    card(xs[1], cy, cw, chh, 'ARR  自动重装载', String(arr), '决定 PWM 周期（频率）', COL.a);
-    card(xs[2], cy, cw, chh, 'CCR  捕获/比较', String(ccr), '决定占空比（脉宽）', COL.b);
-    card(xs[3], cy, cw, chh, 'CNT  计数器', '实时变化', '硬件自己 +1 / −1', COL.accent);
-
-    /* 计算链 */
-    const cy2 = 132;
-    label(ctx, '170 MHz',  xs[0] + cw / 2, cy2, COL.dim, 12);
-    label(ctx, '÷(PSC+1)', xs[0] + cw / 2, cy2 + 20, COL.c, 11);
-    label(ctx, (fck / 1e6).toFixed(1) + ' MHz', xs[1] + cw / 2, cy2, COL.white, 13);
-    label(ctx, '÷(ARR+1)÷2', xs[1] + cw / 2, cy2 + 20, COL.a, 11);
-    label(ctx, (fpwm / 1000).toFixed(2) + ' kHz', xs[2] + cw / 2, cy2, COL.warn, 14);
-    label(ctx, 'PWM 频率', xs[2] + cw / 2, cy2 + 20, COL.dim, 11);
-    label(ctx, duty.toFixed(0) + ' %', xs[3] + cw / 2, cy2, COL.warn, 14);
-    label(ctx, '占空比 = CCR/ARR', xs[3] + cw / 2, cy2 + 20, COL.dim, 11);
-    arrow(ctx, xs[0] + cw + 2, cy2 + 6, xs[1] - 4, cy2 + 6, COL.dim, 1.8, 6);
-    arrow(ctx, xs[1] + cw + 2, cy2 + 6, xs[2] - 4, cy2 + 6, COL.dim, 1.8, 6);
-
-    /* 波形区 */
-    const WX0 = 150, WX1 = w - 60, WTop = 196, WBot = 300;   // 左侧留白给 ARR/CCR 标签
-    ctx.strokeStyle = COL.grid; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(WX0 - 14, WBot + 8); ctx.lineTo(WX1 + 4, WBot + 8); ctx.stroke();
-    // ARR 线
-    ctx.setLineDash([3, 3]); ctx.strokeStyle = COL.dim;
-    ctx.beginPath(); ctx.moveTo(WX0 - 14, WTop); ctx.lineTo(WX1 + 4, WTop); ctx.stroke();
-    ctx.setLineDash([]);
-    label(ctx, 'ARR=' + arr, WX0 - 10, WTop - 7, COL.a, 10.5, 'right');
-    // 三角波 CNT
-    ctx.beginPath();
-    for (let i = 0; i <= 400; i++) {
-      const p = i / 400, cnt = arr * (1 - Math.abs(2 * p - 1));
-      const y = WBot - (cnt / arr) * (WBot - WTop);
-      i ? ctx.lineTo(WX0 + p * (WX1 - WX0), y) : ctx.moveTo(WX0 + p * (WX1 - WX0), y);
-    }
-    ctx.strokeStyle = COL.white; ctx.lineWidth = 2; ctx.stroke();
-    label(ctx, 'CNT', WX1 + 8, (WTop + WBot) / 2, COL.white, 11, 'left');
-    // CCR 线
-    const yccr = WBot - (ccr / arr) * (WBot - WTop);
-    ctx.setLineDash([5, 4]); ctx.strokeStyle = COL.b;
-    ctx.beginPath(); ctx.moveTo(WX0 - 14, yccr); ctx.lineTo(WX1 + 4, yccr); ctx.stroke();
-    ctx.setLineDash([]);
-    label(ctx, 'CCR=' + ccr, WX0 - 10, yccr - 7, COL.b, 10.5, 'right');
-    // PWM 输出
-    const PY0 = 322, PY1 = 356;
-    ctx.strokeStyle = COL.grid;
-    ctx.beginPath(); ctx.moveTo(WX0 - 14, PY1); ctx.lineTo(WX1 + 4, PY1); ctx.stroke();
-    ctx.beginPath();
-    let prev = null;
-    for (let i = 0; i <= 400; i++) {
-      const p = i / 400, cnt = arr * (1 - Math.abs(2 * p - 1));
-      const y = (cnt < ccr) ? PY0 : PY1;
-      const x = WX0 + p * (WX1 - WX0);
-      if (prev === null) ctx.moveTo(x, y);
-      else if (prev !== y) { ctx.lineTo(x, prev); ctx.lineTo(x, y); }
-      else ctx.lineTo(x, y);
-      prev = y;
-    }
-    ctx.strokeStyle = COL.a; ctx.lineWidth = 2.2; ctx.stroke();
-    label(ctx, 'CH1 输出', WX0 - 10, (PY0 + PY1) / 2, COL.a, 10.5, 'right');
-    label(ctx, 'CNT < CCR → 输出有效电平', WX1, PY0 - 12, COL.dim, 10.5, 'right');
-
-    /* 公式与提示 */
-    label(ctx, 'f_PWM = f_CK_CNT / [ 2 × (ARR+1) ]     占空比 = CCR / (ARR+1)',
-          w / 2, 380, COL.white, 13);
-    const tip = okHz
-      ? '✔ 当前正是项目设定：PSC=0、ARR=4249 → 20.00 kHz'
-      : '⚠ PWM 频率已偏离 20 kHz —— FOC 里 ARR/PSC 一旦定下来就别再动，改占空比只改 CCR';
-    label(ctx, tip, w / 2, 402, okHz ? COL.accent : COL.warn, 11.5);
-
-    if (ro) {
-      ro.textContent = `PSC=${psc} → f_CK_CNT=${(fck / 1e6).toFixed(2)} MHz | ARR=${arr} → f_PWM=${(fpwm / 1000).toFixed(3)} kHz | 周期=${(1e6 / fpwm).toFixed(2)} µs | CCR=${ccr} → 占空比 ${duty}%`;
-    }
-  }
-  requestAnimationFrame(function loop() { draw(); requestAnimationFrame(loop); });
-})();
-
-/* ============================================================
-   图 8-3：三相桥 + 时间轴 MOS 管开关状态
-   —— 上管下管怎么控制 / 为什么 CNT=ARR 时上管全关
-   ============================================================ */
-(function bridgeMOS() {
-  const c = setupCanvas('cv-bridge-mos');
-  if (!c) return;
-  const { ctx, w, h } = c;
-
-  const ARR = 4249, TPWM = 50;
-  const PH = [
-    { name: 'U', d: 0.72, col: COL.a },
-    { name: 'V', d: 0.50, col: COL.b },
-    { name: 'W', d: 0.28, col: COL.c }
-  ];
-  let phi = 0.5, playing = false;
-  const playBtn = document.getElementById('btn-bm-play');
-  if (playBtn) { playBtn.textContent = '▶ 播放'; playBtn.classList.remove('active'); }
-  const tSlider = document.getElementById('bm-time');
-  const ro = document.getElementById('bm-readout');
-  if (playBtn) playBtn.addEventListener('click', () => {
-    playing = !playing;
-    playBtn.textContent = playing ? '⏸ 暂停' : '▶ 播放';
-    playBtn.classList.toggle('active', playing);
-  });
-  if (tSlider) tSlider.addEventListener('input', () => { phi = +tSlider.value / 1000; });
-
-  const cntOf = p => ARR * (1 - Math.abs(2 * p - 1));
-  /* 某相状态: 2=上管ON 0=下管ON (为简洁此处不画死区) */
-  const stateOf = (d, p) => (cntOf(p) < Math.round(d * ARR) ? 2 : 0);
-
-  const X0 = 96, X1 = w - 40;
-  const rowY = [250, 304, 358];       // U / V / W 时间轴行
-  const rowH = 26;
-
-  function rrect(x, y, ww, hh, r) {
-    ctx.beginPath();
-    ctx.moveTo(x + r, y); ctx.lineTo(x + ww - r, y); ctx.quadraticCurveTo(x + ww, y, x + ww, y + r);
-    ctx.lineTo(x + ww, y + hh - r); ctx.quadraticCurveTo(x + ww, y + hh, x + ww - r, y + hh);
-    ctx.lineTo(x + r, y + hh); ctx.quadraticCurveTo(x, y + hh, x, y + hh - r);
-    ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
-    ctx.closePath();
-  }
-
-  /* 画一个 MOSFET 符号（简化矩形 + 沟道线），on 时高亮 */
-  function mos(x, y, on, col) {
-    ctx.save();
-    ctx.fillStyle = on ? col : COL.boxFill;
-    ctx.strokeStyle = on ? col : COL.dim;
-    ctx.lineWidth = on ? 2.4 : 1.4;
-    rrect(x - 17, y, 34, 32, 5); ctx.fill(); ctx.stroke();
-    ctx.restore();
-    if (on) {
-      ctx.save(); ctx.globalAlpha = 0.28; ctx.fillStyle = col;
-      rrect(x - 22, y - 5, 44, 42, 7); ctx.fill(); ctx.restore();
-    }
-    ctx.strokeStyle = on ? COL.white : COL.dim; ctx.lineWidth = 1.6;
-    ctx.beginPath(); ctx.moveTo(x + 10, y + 8); ctx.lineTo(x + 10, y + 24); ctx.stroke();
-  }
-
-  function draw() {
-    ctx.clearRect(0, 0, w, h);
-    const cnt = cntOf(phi);
-
-    /* ================= 上半部分：三相桥 ================= */
-    const busY = 44, gndY = 176;
-    const armX = [250, 430, 610];
-    const midY = 110;
-
-    ctx.strokeStyle = COL.white; ctx.lineWidth = 2.4;
-    ctx.beginPath(); ctx.moveTo(150, busY); ctx.lineTo(700, busY); ctx.stroke();
-    label(ctx, 'V+ 母线', 140, busY, COL.warn, 11.5, 'right');
-    ctx.beginPath(); ctx.moveTo(150, gndY); ctx.lineTo(700, gndY); ctx.stroke();
-    label(ctx, 'V−（分流电阻）', 140, gndY, COL.dim, 11.5, 'right');
-
-    const st = PH.map(ph => stateOf(ph.d, phi));
-
-    PH.forEach((ph, i) => {
-      const x = armX[i];
-      // 上管 / 下管
-      ctx.strokeStyle = COL.dim; ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.moveTo(x, busY); ctx.lineTo(x, 60); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(x, 128); ctx.lineTo(x, gndY); ctx.stroke();
-      mos(x, 60, st[i] === 2, ph.col);
-      mos(x, 128, st[i] === 0, ph.col);
-      label(ctx, ph.name + '+', x + 30, 76, st[i] === 2 ? ph.col : COL.dim, 11.5, 'left');
-      label(ctx, ph.name + '−', x + 30, 144, st[i] === 0 ? ph.col : COL.dim, 11.5, 'left');
-      // 中点 → 电机
-      ctx.strokeStyle = st[i] === 2 ? ph.col : COL.dim; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(x, 110); ctx.lineTo(740, midY); ctx.stroke();
-      // 电流方向箭头：上管通=流入电机, 下管通=流出
-      if (st[i] === 2) arrow(ctx, x + 4, 92, x + 4, 108, ph.col, 2, 6);
-      if (st[i] === 0) arrow(ctx, x - 4, 112, x - 4, 126, ph.col, 2, 6);
-    });
-    // 电机
-    ctx.fillStyle = COL.boxFill; ctx.strokeStyle = COL.white; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(770, midY, 26, 0, TAU); ctx.fill(); ctx.stroke();
-    label(ctx, 'M', 770, midY, COL.white, 15);
-    ctx.strokeStyle = COL.dim; ctx.lineWidth = 1.4;
-    ctx.beginPath(); ctx.moveTo(740, midY); ctx.lineTo(744, midY); ctx.stroke();
-
-    label(ctx, '三相逆变桥（当前时刻导通情况）', 150, 22, COL.white, 12.5, 'left');
-
-    /* ================= 下半部分：时间轴状态 ================= */
-    const winHalf = (ARR - Math.round(Math.max(PH[0].d, PH[1].d, PH[2].d) * ARR)) / (2 * ARR);
-    ctx.save(); ctx.fillStyle = COL.accent; ctx.globalAlpha = 0.12;
-    ctx.fillRect(xOf(0.5 - winHalf), rowY[0] - 16, (xOf(winHalf) - xOf(0)) * 2, rowY[2] + rowH + 12 - (rowY[0] - 16));
-    ctx.restore();
-    ctx.setLineDash([4, 4]); ctx.strokeStyle = COL.accent; ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.moveTo(xOf(0.5), rowY[0] - 16); ctx.lineTo(xOf(0.5), rowY[2] + rowH + 6); ctx.stroke();
-    ctx.setLineDash([]);
-    label(ctx, '采样窗口', xOf(0.5), rowY[0] - 22, COL.accent, 11.5);
-
-    PH.forEach((ph, i) => {
-      const y = rowY[i];
-      label(ctx, ph.name + ' 相', X0 - 18, y + rowH / 2, ph.col, 12, 'right');
-      const seg = 700;
-      for (let k = 0; k < seg; k++) {
-        const p0 = k / seg, p1 = (k + 1) / seg, s = stateOf(ph.d, p0);
-        ctx.save(); ctx.fillStyle = s === 2 ? ph.col : COL.grid;
-        ctx.fillRect(xOf(p0) - 0.6, y, xOf(p1) - xOf(p0) + 1.2, rowH);
-        ctx.restore();
-      }
-      ctx.strokeStyle = COL.dim; ctx.lineWidth = 1;
-      ctx.strokeRect(xOf(0), y, xOf(1) - xOf(0), rowH);
-      label(ctx, '上管ON', xOf(0.10), y + rowH / 2, COL.white, 10.5);
-      label(ctx, '下管ON', xOf(0.5), y + rowH / 2, COL.white, 10.5);
-      label(ctx, '上管ON', xOf(0.90), y + rowH / 2, COL.white, 10.5);
-      label(ctx, '占空比 ' + (ph.d * 100).toFixed(0) + '%', X1 - 6, y + rowH / 2, ph.col, 10.5, 'right');
-    });
-
-    /* 时间轴 */
-    const axY = rowY[2] + rowH + 26;
-    ctx.strokeStyle = COL.grid; ctx.beginPath(); ctx.moveTo(X0, axY); ctx.lineTo(X1, axY); ctx.stroke();
-    for (let k = 0; k <= 4; k++) {
-      const x = X0 + (X1 - X0) * k / 4;
-      ctx.beginPath(); ctx.moveTo(x, axY); ctx.lineTo(x, axY + 5); ctx.stroke();
-      label(ctx, (k * TPWM / 4).toFixed(1) + ' µs', x, axY + 16, COL.dim, 10.5);
-    }
-    label(ctx, 'CNT = ARR（三角波顶点）', xOf(0.5), axY + 16, COL.accent, 10.5);
-
-    /* 游标 */
-    const xc = X0 + (X1 - X0) * phi;
-    ctx.strokeStyle = COL.white; ctx.lineWidth = 1.4; ctx.globalAlpha = 0.85;
-    ctx.beginPath(); ctx.moveTo(xc, rowY[0] - 16); ctx.lineTo(xc, axY); ctx.stroke();
-    ctx.globalAlpha = 1;
-
-    /* 说明 */
-    const allLow = st.every(s => s === 0);
-    label(ctx, allLow
-            ? '三相上管全部关断、下管全部导通 → 此刻分流电阻上的电流就是相电流（采样点）'
-            : '各相上管按自己的 CCR 依次关断；只有 CNT 接近 ARR 时三相才同时为下管导通',
-          150, 204, allLow ? COL.accent : COL.dim, 11.5, 'left');
-
-    if (ro) {
-      const on = [];
-      PH.forEach((ph, i) => on.push(ph.name + (st[i] === 2 ? '+（上管）' : '−（下管）')));
-      ro.textContent = `t=${(phi * TPWM).toFixed(1)} µs | CNT=${Math.round(cnt)} | 导通：${on.join('  ')} | ${allLow ? '✔ 采样窗口' : ''}`;
-    }
-  }
-  function xOf(p) { return X0 + p * (X1 - X0); }
-
-  let last = null;
-  function tick(ts) {
-    if (last === null) last = ts;
-    const dt = (ts - last) / 1000; last = ts;
-    if (playing) {
-      phi += dt / 5;
-      if (phi > 1) phi -= 1;
-      if (tSlider) tSlider.value = Math.round(phi * 1000);
-    }
-    draw();
-    requestAnimationFrame(tick);
-  }
-  requestAnimationFrame(tick);
 })();
