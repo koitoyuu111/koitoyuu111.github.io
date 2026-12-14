@@ -9,6 +9,34 @@ import MainGridLayout from "@layouts/MainGridLayout.astro";
   <h1 class="text-3xl font-bold mb-6 text-black/90 dark:text-white/90">项目作品</h1>
 
   <div class="space-y-6">
+    <!-- 2026 电赛 H 题（满分省一）— 移动滚球平衡车 -->
+    <div class="card-base rounded-[var(--radius-large)] p-6">
+      <div class="flex flex-col md:flex-row gap-4">
+        <div class="w-full md:w-48 h-32 rounded-lg overflow-hidden flex-shrink-0 bg-[#0b1220]">
+          <img src="/images/project-2026-h.svg" alt="2026 电赛 H 题移动滚球平衡车四节点架构" loading="lazy" decoding="async" class="w-full h-full object-contain" />
+        </div>
+        <div class="flex-1">
+          <h2 class="text-lg font-bold mb-1 text-[var(--primary)]">
+            <a href="/posts/2026-dianti-h/" class="hover:underline">2026 电赛 H 题（满分省一）— 移动滚球平衡车</a>
+          </h2>
+          <p class="text-sm text-black/60 dark:text-white/60 mb-2 leading-relaxed">
+            车载 25.0 cm 一维直管钢球平衡全栈系统。双 STM32F407 协同（底盘 200Hz 差速串级 + 8 路灰度循迹，球管 1000Hz 事件驱动 PD + DM4310 CAN2 倾角控制），EBM-H63 蓝牙 460800bps 实时下发加/减速惯性前馈偏置，搭配 MaixCam2 YOLO11 灰度检测与板载 Flask:8000 按需无线图传。
+          </p>
+          <div class="flex flex-wrap gap-1.5 mb-2.5">
+            <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--primary)]/10 text-[var(--primary)]">STM32F407 双主控</span>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--primary)]/10 text-[var(--primary)]">MaixCam2 YOLO11</span>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--primary)]/10 text-[var(--primary)]">DM4310 CAN2</span>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--primary)]/10 text-[var(--primary)]">惯性前馈 PD</span>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--primary)]/10 text-[var(--primary)]">板载无线图传</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-4 text-sm">
+            <a href="/posts/2026-dianti-h/"
+               class="text-[var(--primary)] font-medium hover:underline">阅读技术复盘 &rarr;</a>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- MSPM0G3507 双轮差速机器人 -->
     <div class="card-base rounded-[var(--radius-large)] p-6">
       <div class="flex flex-col md:flex-row gap-4">
@@ -39,25 +67,25 @@ import MainGridLayout from "@layouts/MainGridLayout.astro";
       </div>
     </div>
 
-    <!-- 2026 电赛 -->
+    <!-- 2026 电赛校赛 D 题 -->
     <div class="card-base rounded-[var(--radius-large)] p-6">
       <div class="flex flex-col md:flex-row gap-4">
         <div class="w-full md:w-48 h-32 rounded-lg overflow-hidden flex-shrink-0">
-          <img src="/images/project-2026-1.jpg" alt="2026电赛" loading="lazy" decoding="async" class="w-full h-full object-cover" />
+          <img src="/images/project-2026-1.jpg" alt="2026 电赛校赛 D 题云台视觉追踪" loading="lazy" decoding="async" class="w-full h-full object-cover" />
         </div>
         <div class="flex-1">
           <h2 class="text-lg font-bold mb-1 text-[var(--primary)]">
             <a href="/posts/2026-dianti-d/" class="hover:underline">2026 电赛校赛 D 题 — 云台视觉追踪</a>
           </h2>
           <p class="text-sm text-black/60 dark:text-white/60 mb-2 leading-relaxed">
-            云台端搭载 K230 视觉模块（cv_lite Canny 边缘提取 + 矩形拟合），CAN 总线控制 DM4310 伺服电机，1000Hz PID 三环控制。小车端速度环 PID + 圆弧路径规划，蓝牙 + UART 协同。
+            双 STM32F407 分布式协同系统：云台端以 K230 cv_lite 矩形检测做 1000Hz 本地视觉像素位置环，CAN1 驱动两台 DM4310 伺服并经 150ms 锁靶握手；小车端 200Hz 编码器/WT9011 闭环，结合 8 路数字灰度黑线圆弧与无黑线 R=v/ω 盲走半圆弧协同打靶。
           </p>
           <div class="flex flex-wrap gap-1.5 mb-2.5">
-            <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--primary)]/10 text-[var(--primary)]">STM32F407</span>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--primary)]/10 text-[var(--primary)]">双 STM32F407</span>
             <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--primary)]/10 text-[var(--primary)]">K230 cv_lite</span>
-            <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--primary)]/10 text-[var(--primary)]">CAN总线</span>
-            <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--primary)]/10 text-[var(--primary)]">DM4310</span>
-            <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--primary)]/10 text-[var(--primary)]">PID三环</span>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--primary)]/10 text-[var(--primary)]">DM4310 CAN1</span>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--primary)]/10 text-[var(--primary)]">8路灰度</span>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--primary)]/10 text-[var(--primary)]">盲走圆弧</span>
           </div>
           <div class="flex flex-wrap items-center gap-4 text-sm">
             <a href="/posts/2026-dianti-d/"
