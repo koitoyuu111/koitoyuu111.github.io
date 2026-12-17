@@ -79,8 +79,9 @@ function cloud(){
  return dust=c.canvas
 }
 
-export function disc(r:RecordInfo){
- const c=canvas(1024,1024),random=seed(r.code)
+export function disc(r:RecordInfo,size=1024){
+ const c=canvas(size,size),random=seed(r.code)
+ c.scale(size/1024,size/1024)
  const [title,base,light]=Object.hasOwn(motifs,r.motif)?motifs[r.motif as keyof typeof motifs]:motifs.seal
  c.translate(512,512)
  function path(fill:Brush|null,stroke?:Brush,width=1){

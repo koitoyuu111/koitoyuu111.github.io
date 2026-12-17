@@ -5,7 +5,7 @@
  color-scheme:light;font-family:"Segoe UI","Noto Sans SC","MiSans","PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--paper)
 }
 :root[data-theme=glass]{
- --ink:#f1f4f9;--muted:#aebfd4;--line:#445166;--paper:#09111e;--panel:#222d40;--secondary:#233248;--accent:#78baff;--accent-text:#97caff;--veil:9,18,33;color-scheme:dark
+ --ink:#f1f4f9;--muted:#aebfd4;--line:#445166;--paper:#09111e;--panel:#222d40;--secondary:#233248;--accent:#78baff;--accent-text:#97caff;--veil:9,18,33;--rack-haze:.71;--rack-shade:.66;color-scheme:dark
 }
 *{box-sizing:border-box}
 body{margin:0;overflow:hidden;height:100dvh;background:var(--paper)}
@@ -24,8 +24,17 @@ button:disabled{cursor:default}
 #stage canvas{display:block;position:absolute;inset:0;width:100%;height:100%}
 #stage:after{position:absolute;inset:0;content:"";pointer-events:none;transition:opacity .5s;opacity:0}
 body[data-view=rack] #stage{cursor:grab}
-body[data-view=rack] #stage:after{opacity:1;background:linear-gradient(180deg,rgba(var(--veil),.84),rgba(var(--veil),.2) 24%,transparent 46%,transparent 68%,rgba(var(--veil),.53) 94%),radial-gradient(ellipse 33% 33% at 75% 53%,rgba(var(--veil),.46),transparent)}
+body[data-view=rack] #stage:after{opacity:1;background:linear-gradient(180deg,rgba(var(--veil),var(--rack-haze,.84)),rgba(var(--veil),.2) 24%,transparent 46%,transparent 68%,rgba(var(--veil),.53) 94%),radial-gradient(ellipse 33% 33% at 72% 53%,rgba(var(--veil),var(--rack-shade,.46)),transparent)}
 body[data-view=rack] #stage:before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(var(--veil),.4),transparent 32%,transparent 73%,rgba(var(--veil),.25));pointer-events:none;z-index:1}
+/* Keep the text and selected sleeve sharp. Diffuse only the far edge of
+   the desktop rack, above the focal plane. */
+@media(min-width:768px) and (orientation:landscape){
+ body[data-view=rack]:not(.pure) #stage:before{
+  bottom:65%;background:linear-gradient(180deg,rgba(var(--veil),.36),transparent);
+  backdrop-filter:blur(2.6px);mask-image:linear-gradient(166deg,#000 6%,rgba(0,0,0,.44) 36%,transparent 65%)
+ }
+ [data-theme=glass] body[data-view=rack]:not(.pure) #stage:before{backdrop-filter:blur(1.7px)}
+}
 body[data-view=detail]{background:radial-gradient(ellipse 38% 56% at 20% 35%,#f7f3eb,transparent),linear-gradient(110deg,#d1cbc3 26%,#e4e0da 76%)}
 [data-theme=glass] body[data-view=detail]{background:radial-gradient(ellipse 40% 57% at 25% 42%,#23406b,transparent),linear-gradient(105deg,#060e1c 30%,#101825 75%)}
 body[data-view=axis] #stage{opacity:.91}
