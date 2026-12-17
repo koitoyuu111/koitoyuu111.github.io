@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {RowMotion,glide,liftAt,rackLamp,rackWave} from './rackMotion'
 import {createOptics} from './optics'
 import {spine,disc} from './art'
 import type {RecordInfo} from './library'
@@ -23,7 +24,9 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
  host.replaceChildren(canvas)
  const scene=new T.Scene(),cam=new T.OrthographicCamera(-1,1,1,-1,.05,100)
  cam.position.z=24
- const optics=createOptics(),grid=new T.Group()
+ const laneRadius=4,bankSize=42
+ const shelfCapacity=(2*laneRadius+1)*bankSize
+ const optics=createOptics(shelfCapacity),grid=new T.Group()
  scene.add(grid)
  let pool=all,index=0,offset=0,view='',spin=false,angle=0,dx=0,dy=0,drag=false,zoom=0,high=0
  let theme=+(document.documentElement.dataset.theme==='glass'),wave=-5000,arrival=-5000
@@ -32,14 +35,22 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
  // The physical slot and the selected post are independent. Hover changes
  // the selection in place, whereas the wheel moves the lane under the lamp.
  let slot=0,oldSlot=0,slide=0,selectTime=-5000,slideTime=360
- let rowTime=-5000,direction=0,oldBase=0,oldRow:RecordInfo[]=[]
+ const travel=new RowMotion()
+ let lanes=[{items:all,base:0}],laneIndex=0,direction=0
+ const laneAt=(n:number)=>lanes[((n%lanes.length)+lanes.length)%lanes.length]
+ const labelStrength=(glass:number,distance:number)=>lerp(glass?.105:0,1,1-smooth(Math.abs(distance)))
  let marker:HTMLElement|null=null,hover=0
  const anchor=new T.Vector3(),inv=new T.Matrix4(),localRay=new T.Ray()
  const point=new T.Vector3(),bounds=new T.Box3()
  const slots:{pos:number,y:number,z:number,depth:number}[]=[]
  const dip=(i:number)=>Math.min(.48,Math.abs(i)*(i<0?.051:.029))
  const height=(i:number)=>.236+Math.min(.115,Math.abs(i)*.014)
- const bankLevel=(row:number,i:number)=>row<0?-.477-.024*Math.abs(i-6):-.075-.026*Math.abs(i+5)
+ function bankLevel(lane:number,i:number){
+   const distance=Math.abs(lane)
+   const arc=Math.min(.5,.024*Math.abs(i+5.25*lane))
+   const terrace=lane<0?-.47-arc:-.055-arc-.042*Math.max(0,lane-1)
+   return lerp(-dip(i),terrace,smooth(distance))
+ }
  const at=(i:number)=>pool[((i%pool.length)+pool.length)%pool.length]
  // Only one sleeve needs a full resolution print. Keep adjacent selections
  // warm without generating the entire blog's artwork on the first frame.
@@ -65,11 +76,31 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
  atlas.colorSpace=T.SRGBColorSpace
  atlas.anisotropy=4
  const tiles=new Map<string,number>()
+ // Pack low resolution copies of the same prints into a single map. Only
+ // the raised disc needs the 1024px original. The sheet stays lazy on paper.
+ const sleeveSheet=document.createElement('canvas')
+ sleeveSheet.width=1024;sleeveSheet.height=512
+ const sleeves=new T.CanvasTexture(sleeveSheet)
+ sleeves.colorSpace=T.SRGBColorSpace
+ const thumbnails=new Map<string,number>()
+ function fillPrints(){
+   const ctx=sleeveSheet.getContext('2d')!
+   for(const [slug,id] of tiles){
+     if(thumbnails.get(slug)===id)continue
+     const entry=all.find(r=>r.slug===slug)
+     if(!entry)continue
+     const thumb=disc(entry,128)
+     ctx.drawImage(thumb.image as HTMLCanvasElement,(id%8)*128,(3-Math.floor(id/8))*128)
+     thumb.dispose()
+     thumbnails.set(slug,id)
+     sleeves.needsUpdate=true
+   }
+ }
  function fillAtlas(){
    const visible=new Set(Array.from({length:capacity},(_,i)=>at(index-slot+i-10)))
-   for(const r of oldRow)if(visible.size<capacity)visible.add(r)
+   for(const r of all){if(visible.size>=capacity)break;visible.add(r)}
    const keys=new Set(Array.from(visible,r=>r.slug))
-   for(const key of tiles.keys())if(!keys.has(key))tiles.delete(key)
+   for(const key of tiles.keys())if(!keys.has(key)){tiles.delete(key);thumbnails.delete(key)}
    const occupied=new Set(tiles.values())
    for(const r of visible){
      if(tiles.has(r.slug))continue
@@ -81,26 +112,16 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
      label.dispose()
      atlas.needsUpdate=true
    }
+   if(shelves.has(1))fillPrints()
  }
 
- // Low-detail rows are instanced. The foreground occludes the lower half
- // of the active lane, so render it first and let early depth testing work.
+ // All visible rows share their instance buffers, including the background.
  function makeShelf(g:boolean){
-   const banks=[-2,-1,1,2,3].filter(row=>!g||row<0).map(row=>{
-     const transforms=Array.from({length:42},(_,j)=>{
-       const slot=j-14-row*5
-       const y=bankLevel(row,slot)
-       return slotMatrix(row,slot,g,y)
-     })
-     const bank=optics.makeRack(g,transforms)
-     bank.renderOrder=row
-     grid.add(bank)
-     return {row,bank}
-   })
-   const stock=optics.makeShelf(g,capacity*2,atlas)
+   if(g)fillPrints()
+   const stock=optics.makeShelf(g,shelfCapacity,atlas,sleeves)
    const raised=optics.makeCase(g)
    grid.add(stock.group,raised)
-   return {banks,stock,raised}
+   return {stock,raised}
  }
  const shelves=new Map<number,ReturnType<typeof makeShelf>>()
  function getShelf(k:number){
@@ -146,13 +167,11 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
    zoom=lerp(fromZoom,goal,smooth(age/485))
    high=approach(high,top,6)
    const track=reduce.matches?1:clamp((now-selectTime)/slideTime)
-   const cross=reduce.matches?1:clamp((now-rowTime)/560)
-   const rowShift=direction*(1-smooth(cross))
-   const rowArc=Math.sin(cross*Math.PI)
+   const cross=travel.update(now,reduce.matches)
+   const rowArc=travel.pitch/.116
    const glimpse=Math.sin(track*Math.PI)
    hover=approach(hover,marker?1:0,21)
-   offset=slide*(1-smooth(track))
-   if(cross===1)oldRow=[]
+   offset=slide*(1-glide(track))
    if(!drag){dx=approach(dx,0,7);dy=approach(dy,0,7)}
    const t=zoom,u=smooth(high)
    const start=reduce.matches||view!=='rack'||phone?1:clamp((now-arrival)/720)
@@ -162,12 +181,12 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
    const skin=(delay:number)=>moving&&(now-wave)<delay?1-theme:theme
    const raise=(delay:number)=>moving?.051*Math.sin(Math.PI*clamp((now-wave-delay+76)/152)):0
    const roll=(i:number)=>start===1?0:-.17*(1-smooth((start-.014*(i+9))/.55))
-   const shelfWidth=lerp(1,w/13.9,u)
-   grid.rotation.set(pitch+u*.365+.085*rowArc,yaw+u*.269-.032*rowArc,0)
+   const shelfWidth=lerp(1-.045*rowArc,w/13.9,u)
+   grid.rotation.set(pitch+u*.365+travel.pitch,yaw+u*.269+travel.yaw,0)
    grid.scale.setScalar(shelfWidth)
    grid.position.set((-w*.309+.675*Math.cos(yaw))*(1-u),
      (.09*h-.5*Math.cos(pitch)+.675*Math.sin(yaw)*Math.sin(pitch))*(1-u)-t*h*2.5,-t*2)
-   if(rowShift)grid.translateX(rowShift*1.39)
+   grid.updateMatrix()
    grid.visible=t<.86&&!phone&&u<.62
    for(const bank of overview.values())bank.visible=false
    if(!phone&&u>=.62){
@@ -187,31 +206,51 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
    }
    slots.length=0
    if(grid.visible){
+     optics.sun.begin()
      getShelf(theme)
-     for(const [k,{banks,stock,raised}] of shelves){
-       for(const {bank,row} of banks){
-         const delay=182+row*55
-         bank.visible=skin(delay)===k&&!(cross<1&&row===-direction)
-         if(bank.visible)bank.position.set(0,roll(4*row)+raise(delay),spacing*(offset%1))
-       }
+     const m=grid.matrix.elements
+     for(const [k,{stock,raised}] of shelves){
        stock.begin()
        raised.visible=false
        if(!moving&&k!==theme){stock.end();continue}
        const zScale=depth(!!k)
-       const change=smooth(track)
-       // The outgoing lane uses the same atlas and instance batch. Its
-       // position converges to the adjacent bank at the end of the move.
-       if(cross<1&&oldRow.length){
-         for(let i=-10;i<capacity-10;i++){
-           if(skin((i+10)*13)!==k)continue
-           const r=oldRow[((oldBase+i)%oldRow.length+oldRow.length)%oldRow.length]
-           const tile=tiles.get(r.slug)
-           if(tile===undefined)continue
-           const base=-dip(i)+(i===oldSlot?height(i)*(1-smooth(cross*3)):0)
-           const sink=k&&direction<0?.92*smooth((cross-.42)/.58):0
-           const y=lerp(base,bankLevel(-direction,i),smooth(cross))-sink
-           transform.makeScale(1,1,zScale).setPosition(-direction*1.39,y,i*spacing)
-           stock.add(transform,(tile+.5)/capacity,0,1-smooth((cross-.43)/.5))
+       const change=glide(track)
+       // Center on the closest row. Frustum-test projected carrier
+       // bounds before filling the shared buffer. No extra draw per row.
+       const nearest=Math.round(-travel.shift)
+       for(let lane=nearest-laneRadius;lane<=nearest+laneRadius;lane++){
+         if(lane===0)continue
+         const depthLane=lane+travel.shift
+         const x=depthLane*1.39
+         const labels=laneAt(laneIndex-lane)
+         const items=labels.items
+         const begin=-14-Math.round(depthLane*5.25)
+         const fade=labelStrength(k,depthLane)
+         for(let i=begin;i<begin+bankSize;i++){
+           const delay=clamp((i+10+lane*7)/32)*416
+           if(skin(delay)!==k)continue
+           const z=spacing*i
+           const sx=m[0]*x+m[8]*z+m[12]
+           if(Math.abs(sx)>w*.5+.61)continue
+           const release=lane===Math.round(-travel.from)&&i===oldSlot&&cross<.38?1-glide(cross/.38):0
+           const falling=height(i)*release
+           const y=bankLevel(depthLane,i)+falling+rackWave(i,lane,cross)+raise(delay)+roll(i+lane)
+           const sy=m[1]*x+m[5]*y+m[9]*z+m[13]
+           if(Math.abs(sy)>h*.5+.78)continue
+           const item=items[((labels.base+i)%items.length+items.length)%items.length]
+           const lamp=rackLamp(i,lane,cross)*.86
+           // Hand the detailed carrier over only after the latch closes.
+           if(release>0 && prints.has(item.slug)){
+             raised.visible=true
+             raised.scale.z=zScale
+             raised.position.set(x,y,z)
+             raised.userData.setArtwork(...art(item))
+             raised.userData.light(release,lamp+.45*release)
+             continue
+           }
+           const id=tiles.get(item.slug)
+           transform.makeScale(1,1,zScale).setPosition(x,y,z)
+           stock.add(transform,((id??0)+.5)/capacity,lamp,id===undefined?0:fade)
          }
        }
        for(let i=-10;i<capacity-10;i++){
@@ -219,27 +258,27 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
          if(skin(delay)!==k||(i===slot&&t>0))continue
          const selected=i===slot
          const delta=dist-(lerp(oldSlot,slot,change)+offset)
-         const growth=cross<1?smooth((cross-.38)/.62):smooth((track-.06)/.78)
-         const rising=selected?growth+.039*Math.sin(Math.PI*smooth((track-.64)/.36)):0
+         const growth=cross<1?liftAt(clamp((cross-.48)/.52)):liftAt(track)
+         const rising=selected?growth:0
          const falling=!selected&&i===oldSlot&&cross===1?1-smooth(track/.67):0
          const lift=(rising+falling)*(height(dist)+.022*hover)*(1-u)
          const pass=glimpse*.03*Math.exp(-.62*delta*delta)
-         const ripple=.058*rowArc*Math.cos((i-slot)*.35-4*cross)
-         const base=cross<1?lerp(bankLevel(direction,i),-dip(dist),smooth(cross)):-dip(dist)
+         const ripple=rackWave(i,0,cross)
+         const base=bankLevel(travel.shift,dist)
          const y=base+lift+pass+raise(delay)+roll(i)+ripple
-         const light=(1-smooth(Math.abs(delta)/3.4))*(.45+.29*glimpse+.12*hover)
+         const light=(1-smooth(Math.abs(delta)/3.4))*(.45+.29*glimpse+.12*hover)+.92*rackLamp(i,0,cross)
+         const rowX=travel.shift*1.39
          const z=dist*spacing
          slots.push({pos:i,y,z,depth:zScale*.046})
-         if(selected){
+         if(selected&&cross>=.48){
            raised.visible=true
            raised.scale.z=zScale
-           raised.position.set(0,y,z)
+           raised.position.set(rowX,y,z)
            const [s,d]=art(at(index))
            raised.userData.setArtwork(s,d)
            raised.userData.light(clamp(rising),light)
            if(marker){
-             grid.updateMatrix()
-             anchor.set(-.675,.5+y,z).applyMatrix4(grid.matrix)
+             anchor.set(rowX-.675,.5+y,z).applyMatrix4(grid.matrix)
              const x=(anchor.x/w+.5)*host.clientWidth
              const top=(.5-anchor.y/h)*host.clientHeight
              const nearText=x>host.clientWidth*.46&&top>host.clientHeight*.42
@@ -247,15 +286,20 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
              marker.style.transform='translate3d('+Math.max(9,Math.min(host.clientWidth-145,x-3))+'px,'+Math.max(9,top-30)+'px,0)'
            }
          }else{
-           transform.makeScale(1,1,zScale).setPosition(0,y,z)
+           transform.makeScale(1,1,zScale).setPosition(rowX,y,z)
            const id=tiles.get(at(index+i-slot).slug)!
            const cast=delta>0&&delta<1.7?smooth(1-Math.abs(delta-1)):0
            const repeated=pool.length<4&&Math.abs(i-slot)>pool.length
-           stock.add(transform,(id+.5)/capacity,light-.61*cast,smooth(cross/.54)*(repeated?.69:1))
+           stock.add(transform,(id+.5)/capacity,light-.61*cast,labelStrength(k,travel.shift)*(repeated?.69:1))
          }
+       }
+       if(raised.visible){
+         raised.updateMatrix()
+         optics.sun.add(raised.matrix)
        }
        stock.end()
      }
+     optics.sun.render(renderer)
    }
    for(const {focus,ledge} of details.values())focus.visible=ledge.visible=false
    shadow.visible=false
@@ -302,7 +346,8 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
      spinTimer=window.setTimeout(request,40)
    }
  }
- function activate(v:string,items:RecordInfo[],n:number){
+ function activate(v:string,items:RecordInfo[],n:number,rows:typeof lanes,row:number){
+   if(v==='rack'||v==='axis'){lanes=rows;laneIndex=row}
    const sameDisc=at(index)?.slug===items[n]?.slug
    const extracting=view==='rack'&&v==='detail'&&sameDisc
    const returning=view==='detail'&&v==='rack'&&sameDisc
@@ -310,7 +355,7 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
    if(!extracting&&!returning)slot=0
    if(!extracting){pool=items;index=n}
    view=v;offset=slide=0;dx=dy=0;drag=false;previous=performance.now()
-   oldSlot=slot;oldRow=[];rowTime=selectTime=-5000;marker=null;hover=0
+   oldSlot=slot;travel.reset();selectTime=-5000;marker=null;hover=0
    if(first){zoom=+(v==='detail'||mobile.matches&&v==='rack');high=+(v==='axis');first=false}
    entered=previous;fromZoom=zoom
    if(v!=='rack')arrival=-5000
@@ -321,7 +366,7 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
  function pick(x:number,y:number){
    if(mobile.matches)return 0
    ray.setFromCamera(new T.Vector2(x/host.clientWidth*2-1,1-y/host.clientHeight*2),cam)
-   if(!grid.visible||!slots.length||slot< -10||slot>=capacity-10)return
+   if(!grid.visible||!slots.length||Math.abs(travel.shift)>.05)return
    // Only test visible carrier bounds, never the high-poly lid. Occlude
    // the paper cases behind the raised front row, even across spine gaps.
    localRay.copy(ray.ray).applyMatrix4(inv.copy(grid.matrixWorld).invert())
@@ -365,10 +410,14 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
      slot=nextSlot;index=n;angle=0;fillAtlas();request()
    },
    changeRow(items:RecordInfo[],n:number,step:number){
-     rowTime=previous=performance.now()
-     oldRow=pool;oldBase=index-slot;oldSlot=slot
+     previous=performance.now()
+     travel.move(step,lanes.length,previous)
+     oldSlot=slot
+     lanes[laneIndex].base=index-slot
+     laneIndex=((laneIndex+step)%lanes.length+lanes.length)%lanes.length
+     lanes[laneIndex].base=n
      pool=items;index=n;slot=offset=slide=angle=0
-     direction=-step;arrival=selectTime=-5000
+     direction=Math.sign(travel.from);arrival=selectTime=-5000
      fillAtlas();request()
    },
    theme(){theme=+(document.documentElement.dataset.theme==='glass');wave=performance.now();request()},

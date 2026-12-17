@@ -4,6 +4,7 @@ import type { mountStage } from './stage'
 
 let stage:ReturnType<typeof mountStage>|undefined
 let cleanup:AbortController
+let boundBody:HTMLElement|undefined
 const phone=matchMedia('(max-width:767px),(orientation:portrait)')
 const el=(id:string)=>document.getElementById(id)!
 const send=(type:string)=>window.dispatchEvent(new CustomEvent('rhine:'+type))
@@ -20,6 +21,8 @@ function click(){
 }
 window.addEventListener('rhine:click',click)
 function init(){
+ if(boundBody===document.body)return
+ boundBody=document.body
  cleanup?.abort();cleanup=new AbortController()
  const {signal}=cleanup
  const on=(id:string,fn:()=>void)=>el(id)?.addEventListener('click',fn,{signal})
@@ -101,7 +104,7 @@ function init(){
  }
  function changeRow(delta:number){
    if(!rack||!delta||racks.length<2)return
-   resetHover(560)
+   resetHover(matchMedia('(prefers-reduced-motion:reduce)').matches?0:800)
    row=wrap(row+delta,racks.length)
    pool=racks[row].items
    index=locate(remembered())
@@ -110,7 +113,7 @@ function init(){
    else url.searchParams.delete('collection')
    history.replaceState(history.state,'',url)
    select()
-   stage?.changeRow(pool,index,Math.sign(delta))
+   stage?.changeRow(pool,index,delta)
    animate(delta,true)
    if(phone.matches)rows[all.indexOf(pool[index])].scrollIntoView({block:'nearest'})
    click()
@@ -181,7 +184,9 @@ function init(){
    function updateSpin(){if(detail)el('rotate-disc').textContent=stage?.spinning()?'暂停微旋':'开启微旋'}
    function ready(){
      if(signal.aborted)return
-     stage?.activate(view,pool,index);updateSpin()
+     stage?.activate(view,pool,index,racks.map(r=>({
+       items:r.items,base:Math.max(0,r.items.findIndex(item=>item.slug===sessionStorage.getItem('rhine-rack-'+r.id)))
+     })),row);updateSpin()
    }
    if(stage)ready()
    else import('./stage').then(({mountStage})=>{
@@ -302,5 +307,13 @@ function init(){
    }
  },{signal})
 }
+// A swapped article is already interactive while Astro is still loading its
+// scripts. Bind the return link and Esc before the first visible frame.
+document.addEventListener('astro:after-swap',()=>{
+ if(document.body.dataset.view==='detail')init()
+})
 document.addEventListener('astro:page-load',init)
-document.addEventListener('astro:before-swap',()=>cleanup?.abort())
+document.addEventListener('astro:before-swap',()=>{
+ cleanup?.abort()
+ boundBody=undefined
+})

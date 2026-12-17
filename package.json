@@ -6,7 +6,7 @@
     "dev": "astro dev",
     "build": "astro build && pagefind --site dist",
     "preview": "astro preview",
-    "test": "node tests/smoke.mjs && node tests/content.mjs && node tests/interaction.mjs && node tests/rows.mjs",
+    "test": "node tests/smoke.mjs && node tests/content.mjs && node tests/interaction.mjs && node tests/rows.mjs && node tests/glass-motion.mjs",
     "type-check": "astro sync && tsc --noEmit --skipLibCheck",
     "submit-indexnow-inc": "node scripts/submit-indexnow-incremental.mjs",
     "new-post": "node scripts/new-post.js"
