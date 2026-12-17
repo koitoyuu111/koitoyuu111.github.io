@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.astro/
+.pnpm-store/
+.tmp/
+*.log
+.env*
+项目方案/
+
+.indexnow-submitted.json

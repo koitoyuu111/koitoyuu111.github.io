@@ -1,0 +1,141 @@
+---
+import { getCollection, type CollectionEntry } from "astro:content";
+import readingTime from "reading-time";
+import Shell from "../../layouts/Shell.astro";
+import { getCode, library } from "../../lib/library";
+import "katex/dist/katex.min.css";
+import "../../styles/article.css";
+
+type Entry = CollectionEntry<"posts">;
+interface Props { entry: Entry; series: Entry[] }
+
+export async function getStaticPaths() {
+  const posts = await getCollection("posts", ({ data }) => !data.draft);
+  return posts.map((entry) => ({
+    params: { slug: entry.slug },
+    props: {
+      entry,
+      series: entry.data.series
+        ? posts.filter(post => post.data.series === entry.data.series)
+          .sort((a, b) => a.data.seriesOrder - b.data.seriesOrder)
+        : [],
+    },
+  }));
+}
+
+const { entry, series } = Astro.props;
+const { title, tags, published, updated, category, image } = entry.data;
+const [heading, ...subtitle] = title.split("— ");
+const { Content, headings } = await entry.render();
+const date = (value: Date) => value.toISOString().slice(0, 10);
+const stats = readingTime(entry.body);
+const code = entry.data.archiveCode || getCode(entry.slug);
+const records = (await library()).filter(record => record.slug !== "foc");
+const next = records[(records.findIndex(record => record.slug === entry.slug) + 1) % records.length];
+const github = entry.body.match(/https:\/\/github\.com\/[\w.-]+(?:\/[\w.-]+)?/)?.[0];
+const commentsId = import.meta.env.PUBLIC_GISCUS_CATEGORY_ID;
+const url = new URL(Astro.url.pathname, Astro.site).href;
+const structured = {
+  "@context": "https://schema.org",
+  "@type": "BlogPosting", headline: title, description: entry.data.description,
+  author: { "@type": "Person", name: "こいとゆう", url: new URL("/posts/about-me/", Astro.site).href },
+  image: image && new URL(image, Astro.site).href || undefined,
+  datePublished: published.toISOString(), dateModified: (updated ?? published).toISOString(),
+  keywords: tags, url,
+};
+---
+<Shell title={title} view="detail" slug={entry.slug}>
+  <script is:inline type="application/ld+json" set:html={JSON.stringify(structured).replaceAll("<", "\\u003c")} />
+  <aside class="article-toc" data-pagefind-ignore aria-label="文章目录">
+    <div><a href="#record">文章目录</a><button type="button" aria-label="关闭目录">×</button></div>
+    <nav>
+      {headings.filter(h => h.depth <= 3).map(h => (
+        <a href={"#" + h.slug} data-depth={h.depth}>{h.text}</a>
+      ))}
+      <a href="#project">{series.length ? "系列文章" : "档案资料"}</a>
+      <a href="#license">{commentsId ? "评论与许可" : "转载许可"}</a>
+    </nav>
+  </aside>
+  <article class="article-record" id="record">
+    <nav class="record-tabs" aria-label="文章分区" data-pagefind-ignore>
+      <a href="#record" aria-current="location"><small>01</small><span>ARTICLE RECORD / </span>文章档案</a>
+      <a href="#project"><small>02</small><span>INDEX / </span>{series.length ? "系列文章" : "档案资料"}</a>
+      <a href="#license"><small>03</small><span>{commentsId ? "COMMENTS" : "LICENSE"} / </span>{commentsId ? "评论" : "转载许可"}</a>
+    </nav>
+    <div class="record-inner">
+      <header class="record-head">
+        <div class="record-meta" data-pagefind-ignore>
+          <span>ID · {code}</span>
+          <button type="button" data-like={entry.slug} aria-pressed="false" aria-label="喜欢这篇文章" title="喜欢这篇文章">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 6 5 2h5l2 2 2-2h5l4 4v7L12 24 1 13Z" /></svg>
+          </button>
+        </div>
+        <h1 data-pagefind-meta="title">{heading}{subtitle.length > 0 && <>— <span>{subtitle.join("— ")}</span></>}</h1>
+        <a class="record-author" href="/posts/about-me/">こいとゆう
+          <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M5 2H1v9h9V7M6 6l5-5M7 1h4v4" /></svg>
+        </a>
+        <div class="record-actions" data-pagefind-ignore>
+          <button type="button" data-record-mode>全宽阅读</button>
+          <button type="button" data-share aria-live="polite">复制档案链接</button>
+          <a href="/archive/">全部归档</a>
+          <a href={next.href} title={next.title}><svg viewBox="0 0 12 14" aria-hidden="true"><path d="M1 1 11 7 1 13Z" /></svg>阅读下一篇</a>
+        </div>
+        <dl class="record-stats" data-pagefind-ignore>
+          <div>
+            <dt><span>DATE / </span>发布日期</dt>
+            <dd><time datetime={date(published)}>{date(published)}</time>
+              {updated && date(updated) !== date(published) && <small>更新于 <time datetime={date(updated)}>{date(updated)}</time></small>}
+            </dd>
+          </div>
+          <div><dt><span>DURATION / </span>时长</dt><dd>约 {Math.ceil(stats.minutes)} 分钟</dd></div>
+          <div><dt><span>WORDS / </span>字数</dt><dd>{stats.words.toLocaleString("zh-CN")} 字</dd></div>
+        </dl>
+        <div class="record-topics">
+          <strong>{category || "个人档案"}</strong>
+          {tags.map(tag => <a href={"/archive/tag/" + encodeURIComponent(tag) + "/"}>{tag}</a>)}
+        </div>
+      </header>
+      <div class="record-prose"><Content /></div>
+      <footer class="record-end" data-pagefind-ignore>
+        <section id="project">
+          <h2>{entry.data.series || "档案资料"}</h2>
+          {series.length > 0 && <ol>
+            {series.map(post => (
+              <li>
+                <a href={"/posts/" + post.slug + "/"} aria-current={post.slug === entry.slug ? "page" : undefined}>
+                  <small>{String(post.data.seriesOrder).padStart(2, "0")}</small>{post.data.title}
+                </a>
+              </li>
+            ))}
+          </ol>}
+          <div class="record-links">
+            {github && <a href={github} target="_blank" rel="noopener noreferrer">GitHub ↗</a>}
+            <a href="/gallery/">实拍相册 ↗</a>
+            <a href="/archive/">全部归档 ↗</a>
+          </div>
+          <div data-liked-posts hidden>
+            <h2>喜欢的文章 <small>本机</small></h2>
+            <ol>{records.map(post => (
+              <li data-post={post.slug} hidden>
+                <a href={post.href} aria-current={post.slug === entry.slug ? "page" : undefined}>{post.title}</a>
+              </li>
+            ))}</ol>
+          </div>
+        </section>
+        <section id="license">
+          <h2>{commentsId ? "评论与许可" : "转载许可"}</h2>
+          <p>© こいとゆう · 本文采用 <a rel="license" href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可。转载时请注明作者和原文链接。</p>
+          <div class="record-links">
+            <button data-views type="button" title="点击后加载不蒜子统计">查看阅读量</button>
+            <span id="busuanzi_container_page_pv" style="display:none">阅读 <span id="busuanzi_value_page_pv"></span> 次</span>
+            <a href="#record">回到开头 ↑</a>
+          </div>
+          {commentsId && <div data-giscus={commentsId}></div>}
+        </section>
+      </footer>
+    </div>
+  </article>
+<script>
+  import "../../components/ArticleReader";
+</script>
+</Shell>

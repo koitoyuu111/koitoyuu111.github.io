@@ -1,0 +1,56 @@
+---
+interface Props { placeholder: string; years?: number[] }
+const { placeholder, years = [] } = Astro.props;
+---
+<record-filter class="record-controls">
+  <label>
+    <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+      <circle cx="8" cy="8" r="6" /><path d="m13 13 5 5" />
+    </svg>
+    <input type="search" aria-label={placeholder} placeholder={placeholder} />
+  </label>
+  {years.length > 0 && <select aria-label="筛选年份">
+    <option value="">全部年份</option>
+    {years.map(year => <option value={year}>{year} 年</option>)}
+  </select>}
+  <button type="button" hidden>清除筛选 ×</button>
+  <slot />
+</record-filter>
+<p class="record-empty" data-record-empty hidden>没有匹配的档案，请尝试其他关键词。</p>
+
+<script>
+  class RecordFilter extends HTMLElement {
+    connectedCallback() {
+      const parent = this.closest(".record-body")!;
+      const input = this.querySelector("input")!;
+      const select = this.querySelector("select");
+      const clear = this.querySelector("button")!;
+      const update = () => {
+        const words = input.value.trim().toLowerCase().split(/\s+/);
+        const year = select?.value;
+        let count = 0;
+        for (const row of parent.querySelectorAll<HTMLElement>("[data-record]")) {
+          const text = row.dataset.record!.toLowerCase();
+          row.hidden = !!(year && row.dataset.year !== year) || !words.every(word => text.includes(word));
+          if (!row.hidden) count++;
+        }
+        for (const group of parent.querySelectorAll<HTMLElement>("[data-year-group]")) {
+          group.hidden = !group.querySelector("[data-record]:not([hidden])");
+        }
+        parent.querySelector("[data-record-count]")!.textContent = String(count).padStart(2, "0");
+        parent.querySelector<HTMLElement>("[data-record-empty]")!.hidden = count > 0;
+        clear.hidden = !input.value && !year;
+      };
+      input.oninput = update;
+      if (select) select.onchange = update;
+      clear.onclick = () => {
+        input.value = "";
+        if (select) select.value = "";
+        input.focus();
+        update();
+      };
+      update();
+    }
+  }
+  if (!customElements.get("record-filter")) customElements.define("record-filter", RecordFilter);
+</script>

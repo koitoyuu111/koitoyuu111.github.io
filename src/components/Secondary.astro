@@ -1,0 +1,56 @@
+---
+import Shell from "../layouts/Shell.astro";
+import "../styles/secondary.css";
+
+interface Props {
+  title: string;
+  label: string;
+  count?: number;
+  unit?: string;
+  section?: string;
+}
+const { title, label, count, unit, section } = Astro.props;
+const sections = [
+  ["works", "工程作品"],
+  ["archive", "文章归档"],
+  ["gallery", "实拍影像"],
+  ["foc", "FOC 学习站"],
+  ["friends", "友情链接"],
+  ["about-privacy", "关于本站"],
+];
+---
+<Shell title={title} view="page">
+  <div class="record-shell">
+    <div class="record-shelf" aria-hidden="true">
+      {Array.from({length: 6}, () => <i />)}
+    </div>
+    <nav class="record-nav" aria-label="资料库分区" data-pagefind-ignore>
+      <a href="/">← 返回光盘阵列</a>
+      <div>
+        {sections.map(([path, name]) =>
+          <a href={`/${path}/`} aria-current={section === path ? "page" : undefined}>{name}</a>
+        )}
+      </div>
+    </nav>
+    <div class="record-sheet">
+      <aside class="record-side" data-pagefind-ignore><slot name="side" /></aside>
+      <section class="record-body">
+        <div class="record-heading">
+          <div>
+            <div class="record-label">{label}</div>
+            <h1>{title}</h1>
+          </div>
+          {count !== undefined && <div class="record-count" aria-live="polite">
+            <b data-record-count>{String(count).padStart(2, "0")}</b>
+            <span class="record-label">{unit}</span>
+          </div>}
+        </div>
+        <slot />
+        {section === "works" && <footer class="record-foot" data-pagefind-ignore>
+          <span>展开项目简介，点击标题阅读复盘</span>
+          <a href="/archive/">文章归档 ↗</a>
+        </footer>}
+      </section>
+    </div>
+  </div>
+</Shell>

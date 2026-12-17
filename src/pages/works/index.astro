@@ -1,0 +1,53 @@
+---
+import { getCollection } from "astro:content";
+import Secondary from "../../components/Secondary.astro";
+import SecondaryProfile from "../../components/SecondaryProfile.astro";
+import SecondaryFilter from "../../components/SecondaryFilter.astro";
+import projects from "../../components/SecondaryProjects.json";
+const articles = await getCollection("posts", p => !p.data.draft);
+const works = projects.flatMap(project => {
+  const entry = articles.find(p => p.slug === project.slug);
+  return entry ? [{ ...project, image: entry.data.image, date: entry.data.published.toISOString().slice(0, 10) }] : [];
+});
+---
+<Secondary section="works" title="工程作品" label="Embedded systems / 项目清单" count={works.length} unit="Projects / 项目">
+  <div slot="side" class="record-album">
+    <SecondaryProfile album>
+      <div class="record-label">Release / 最新复盘</div>
+      <time>{works.map(w => w.date).sort().at(-1)}</time>
+      <div class="record-label">Format / 收录</div>
+      <span>{works.length} PROJECTS / 工程作品</span>
+    </SecondaryProfile>
+  </div>
+  <SecondaryFilter placeholder="搜索项目、芯片或技术">
+    <a href="/gallery/">实拍影像 ↗</a>
+    <span class="record-label">Project index / 作品目录</span>
+  </SecondaryFilter>
+  <div class="record-works-head record-label" aria-hidden="true">
+    <span><span>封面</span>项目 / Project</span><span>技术栈 / Stack</span><span>日期 / Date</span><span>链接 / Links</span>
+  </div>
+  <div data-pagefind-body>
+    {works.map(work => (
+      <div class="record-row record-work" data-record={[work.title, work.summary, ...work.stack].join(" ")}>
+        <div class="record-work-summary">
+          <a href={`/posts/${work.slug}/`} tabindex="-1" aria-hidden="true">
+            <img src={work.image} width="68" height="68" loading="lazy" alt="" />
+          </a>
+          <div>
+            <a class="record-name" href={`/posts/${work.slug}/`}>{work.title}</a>
+            <details>
+              <summary>项目简介</summary>
+              <p>{work.summary}</p>
+            </details>
+          </div>
+        </div>
+        <div class="record-stack">{work.stack.join(" · ")}</div>
+        <time datetime={work.date}>{work.date.slice(0,7)}</time>
+        <div class="record-links">
+          <a href={`/posts/${work.slug}/`}>阅读复盘 →</a>
+          {work.repository && <a href={work.repository} target="_blank" rel="noopener noreferrer">GitHub ↗</a>}
+        </div>
+      </div>
+    ))}
+  </div>
+</Secondary>

@@ -1,0 +1,101 @@
+---
+import { ClientRouter } from 'astro:transitions'
+import Boot from '../components/Boot.astro'
+import Terminal from '../components/Terminal.svelte'
+import { library, axes } from '../lib/library'
+import '@fontsource/jetbrains-mono/latin-400.css'
+import '../styles/shell.css'
+interface Props { title:string;view:'rack'|'axis'|'page'|'detail'|'foc';slug?:string; description?:string }
+const {title,view,slug,description}=Astro.props
+const records=await library()
+const selected=records.findIndex(r=>r.slug===slug)
+const current=records[Math.max(0,selected)]
+const posts=records.filter(r=>r.slug!=='foc')
+const pos=posts.indexOf(current)
+const rack=view==='rack', detail=view==='detail', axis=view==='axis'
+const desc=description||(detail && current.description)||'こいとゆう的嵌入式工程档案，记录电赛、运动控制、机器视觉与硬件设计。'
+const channels=axes.map(([name,en,pattern])=>({name,en,ids:pattern?records.filter(r=>new RegExp(pattern,'i').test([r.title,r.tech,r.tags,r.description].join())).map(r=>r.slug):[]}))
+const rowNames=['全部档案',...channels.filter(c=>c.ids.length).map(c=>c.name)]
+---
+<!doctype html>
+<html lang="zh-CN" data-theme="paper">
+ <head>
+  <meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+  <title>{title} · koitoyuu</title>
+  <meta name="description" content={desc}/><meta property="og:title" content={title}/><meta property="og:description" content={desc}/>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg"/>
+  <link rel="alternate" type="application/rss+xml" href="/rss.xml" title="koitoyuu"/>
+  <link rel="canonical" href={new URL(Astro.url.pathname,Astro.site)}/>
+  <ClientRouter/>
+  <script is:inline>
+   function applyArchiveTheme(h){try{h.dataset.theme=localStorage.getItem('rhine-theme')==='glass'?'glass':'paper'}catch{}}
+   applyArchiveTheme(document.documentElement)
+   document.addEventListener('astro:before-swap',e=>applyArchiveTheme(e.newDocument.documentElement))
+  </script>
+ </head>
+ <body data-view={view} data-slug={slug||''}>
+  <div id="data" hidden data-items={JSON.stringify(records)} data-channels={JSON.stringify(channels)}></div>
+  <div id="stage" transition:persist="rhine-stage" transition:animate="none" aria-hidden="true"></div>
+  {(rack||detail)&&<div class="backup-art" aria-hidden="true"><div><span>{current.label}</span><i></i></div></div>}
+  <header class="mast" data-pagefind-ignore>
+    <a href="/" class="wordmark" aria-label="koitoyuu 首页">
+      <strong>{axis?'选择专栏':<>koitoyuu<span> / 嵌入式档案库</span></>}</strong>
+      <small>RHINE LAB &nbsp;/&nbsp; TECHNICAL ARCHIVE</small>
+    </a>
+    {axis && <a class="axis-back desktop" href="/">← 返回光盘阵列</a>}
+    <nav>
+     {!axis && <a class="desktop" href={rack?'/collections/':'/'}>{rack?'专栏俯视 ↗':'光盘阵列 ↖'}</a>}
+     <button id="search-open" aria-label="检索" title="检索 (Ctrl+K)"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span class="desktop">档案检索 &nbsp;/</span></button>
+     <a class="desktop" href="/works/">＋ &nbsp;作品集</a>
+     <button id="drawer-open" aria-label="终端抽屉" title="终端抽屉"><span class="desktop">设置</span><svg viewBox="0 0 24 24"><path d="M1 5h22M1 12h22M9 19h14"/></svg></button>
+     <button id="skin" class="desktop" aria-label="切换材质" title="切换材质"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor"/></svg><span>孤星玻璃</span></button>
+    </nav>
+  </header>
+  {rack && <main class="rack-ui">
+    <section class="record" aria-live="polite">
+      <a id="channel" href="/collections/">TECHNICAL ARCHIVE &nbsp;/&nbsp; {current.sub} &nbsp;↗</a>
+      <h1 id="record-name">{current.name}</h1>
+      <div class="rule"><i></i></div>
+      <div class="index-row"><span id="record-code">{current.code}</span><span id="record-tech">{current.tech}</span><small class="desktop">ARCHIVE</small></div>
+      <a class="inspect" id="inspect" href={current.href}><span>抽出光盘阅读</span><span>⟶</span></a>
+    </section>
+    <div class="counter"><small>ARCHIVE &nbsp;/&nbsp; SELECT</small><div><b id="number">01</b><em>/</em><span id="total">{String(records.length).padStart(2,'0')}</span></div>
+     <div class="step"><button id="prev" aria-label="上一张">←</button><button id="next" aria-label="下一张">→</button><small>滚轮切换</small></div>
+    </div>
+    <a class="archive-link desktop" href="/archive/">TECHNICAL ARCHIVE</a>
+    <nav class="rack-rows" aria-label="光盘排切换">
+      <button id="row-prev" aria-label="上一排" title="上一排  ↑" aria-keyshortcuts="ArrowUp">↑</button>
+      <div class="row-info">
+        <small>ROW <b id="row-number">01</b> / {String(rowNames.length).padStart(2,'0')}</small>
+        <strong id="row-name" aria-live="polite">{rowNames[0]}</strong>
+        <div class="row-ticks">{rowNames.map((name,i)=><button data-rack-row={i} title={name} aria-label={'切换到'+name} aria-pressed={i===0?'true':'false'}></button>)}</div>
+      </div>
+      <button id="row-next" aria-label="下一排" title="下一排  ↓" aria-keyshortcuts="ArrowDown">↓</button>
+    </nav>
+    <div class="disc-marker" aria-hidden="true" hidden><i></i><span></span></div>
+    <button id="pure" aria-pressed="false">孤星模式 <kbd>Tab</kbd></button>
+    <div class="phone-list">{records.map((r,i)=><a href={r.href} data-item={i}><small>{String(i+1).padStart(2,'0')}</small>{r.name}<span>↗</span></a>)}</div>
+    <noscript><a href="/archive/">打开所有技术档案</a></noscript>
+  </main>}
+  {(rack||detail||axis)&& <small class="imprint desktop">POWERED BY RHINE LAB</small>}
+  {axis && <main class="axis-list"><h1>专栏俯视 <small>COLLECTIONS</small></h1>{channels.map((c,i)=>
+   <a href={i===4?'/gallery/':i===3?'/foc/':'/?collection='+i} data-axis={i}><b>00{i+1}</b><div><small>Ⅰ CL &nbsp;/&nbsp; 00{i+1}</small><strong>{c.name}</strong><small>{c.en}　↗</small></div></a>)}</main>}
+  {detail && <>
+    <div class="detail-id"><b>{current.date.replaceAll('-','')}</b><small>{current.code} &nbsp; / &nbsp; DRAG TO INSPECT</small><button id="rotate-disc">开启微旋</button><button id="reset-disc">重置视角 ↗</button></div>
+    <main class="reader" data-pagefind-body><slot/></main>
+    <footer class="strip" data-pagefind-ignore>
+     <div id="progress"></div>
+     <a href="/">← 返回阵列</a><span class="strip-title">{current.name}</span>
+     <button id="wide-btn">全宽阅读 [F]</button><button id="toc-btn">目录</button>
+     <a href={posts[(pos+posts.length-1)%posts.length].href}>← 上一篇</a>
+     <a href={posts[(pos+1)%posts.length].href}>下一篇 →</a>
+     <small id="percent">0%</small>
+    </footer>
+  </>}
+  {(view==='page'||view==='foc') && <main class="aux" data-pagefind-body><slot/></main>}
+  <audio transition:persist="ambient" id="ambient" preload="none" loop hidden></audio>
+  <Terminal client:load items={records} />
+  {rack && <Boot/>}
+  <script>import '../lib/controller'</script>
+ </body>
+</html>

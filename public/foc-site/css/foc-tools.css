@@ -1,0 +1,328 @@
+/* ============================================================
+   FOC 学习站 · 博客集成工具层
+   - 隐藏站点自带的 ⚙ 设置按钮（主题/字号已由博客统一接管）
+   - 右上角工具条：搜索定位 + 网页缩放
+   - 宽表格横向滚动容器（解决内容被撑爆、看不全的问题）
+   配色全部复用站点 CSS 变量，因此会跟随博客调色板自动变化。
+   ============================================================ */
+
+/* ---------- 设置按钮由 blog-theme.js 在 iframe 嵌入态动态隐藏，独立访问时保留主题切换入口 ---------- */
+
+/* ---------- 宽表格：横向滚动，不再撑破页面 ---------- */
+.ft-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  margin: 16px 0;
+  border-radius: 8px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+.ft-table-scroll > table {
+  margin: 0 !important;
+}
+.ft-table-scroll::-webkit-scrollbar {
+  height: 8px;
+}
+.ft-table-scroll::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 4px;
+}
+
+/* ---------- 代码块复制按钮 ---------- */
+.ft-code-wrap {
+  position: relative;
+}
+/* 与站点原有的 pre 间距一致；顶部加内边距给角标/复制按钮让位，避免遮住第一行代码 */
+.ft-code-wrap > pre {
+  margin: 14px 0;
+  padding-top: 34px;
+}
+.ft-copy-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--ft-chip-bg, var(--panel));
+  color: var(--ft-chip-fg, var(--muted));
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.7;
+  transition: opacity 0.15s, background 0.15s, color 0.15s, transform 0.1s;
+}
+/* 悬停/聚焦时完全显现；触摸设备没有 hover，所以默认就保留 0.7 的不透明度 */
+.ft-code-wrap:hover .ft-copy-btn,
+.ft-copy-btn:focus-visible {
+  opacity: 1;
+}
+.ft-copy-btn:hover {
+  background: var(--ft-chip-bg-hover, var(--hover-bg));
+  color: var(--text);
+}
+.ft-copy-btn:active {
+  transform: scale(0.94);
+}
+.ft-copy-btn.ft-copied {
+  opacity: 1;
+  color: var(--good);
+  border-color: var(--good);
+}
+/* 语言角标，放在左上角 */
+.ft-code-lang {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--hover-bg);
+  color: var(--muted);
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  opacity: 0.85;
+}
+/* 给代码块顶部留出角标/按钮的空间，避免遮住第一行代码 */
+@media print {
+  .ft-copy-btn,
+  .ft-code-lang {
+    display: none !important;
+  }
+  .ft-code-wrap > pre {
+    padding-top: 16px;
+  }
+}
+
+/* ---------- 右上角工具条 ---------- */
+#foc-tools {
+  position: fixed;
+  top: 9px;
+  right: 14px;
+  z-index: 400;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  /* 用主站的「芯片」底色而不是面板色：浅色/深色下都与卡片底色有明确区分，
+     不会出现「白药丸压白卡片」糊成一片、字看不清的问题。
+     独立打开学习站时（没有博客桥接）回退到站点自己的 --panel / --text。 */
+  background: var(--ft-chip-bg, var(--panel));
+  color: var(--ft-chip-fg, var(--text));
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+  font-size: 12.5px;
+  line-height: 1;
+  user-select: none;
+}
+#foc-tools button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  /* 标签往正文色方向压 38%，避免小字号下强调色偏淡看不清 */
+  color: color-mix(in oklab, var(--ft-chip-fg, var(--text)) 62%, var(--text));
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+  white-space: nowrap;
+}
+#foc-tools button:hover {
+  background: var(--ft-chip-bg-hover, var(--hover-bg));
+  color: var(--text);
+}
+#foc-tools button:active {
+  transform: scale(0.95);
+}
+#foc-tools .ft-zoom-label {
+  min-width: 46px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+#foc-tools .ft-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+  margin: 0 2px;
+}
+#foc-tools .ft-icon {
+  font-size: 13px;
+}
+
+/* ---------- 搜索遮罩 ---------- */
+#ft-search {
+  position: fixed;
+  inset: 0;
+  z-index: 500;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 8vh 16px 16px;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+#ft-search[hidden] {
+  display: none;
+}
+#ft-search-box {
+  width: 100%;
+  max-width: 680px;
+  max-height: 76vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg2);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+  animation: ft-pop 0.16s ease;
+}
+@keyframes ft-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.985);
+  }
+}
+#ft-search-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+#ft-search-head .ft-icon {
+  color: var(--accent);
+  font-size: 15px;
+}
+#ft-search-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 15px;
+}
+#ft-search-input::placeholder {
+  color: var(--muted);
+}
+#ft-search-meta {
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 11.5px;
+}
+#ft-search-results {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px 8px 10px;
+}
+.ft-hit {
+  display: block;
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.ft-hit .ft-hit-title {
+  display: block;
+  line-height: 1.5;
+}
+.ft-hit .ft-hit-title mark {
+  background: transparent;
+  color: var(--accent);
+  font-weight: 700;
+}
+.ft-hit .ft-hit-path {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.ft-hit:hover,
+.ft-hit.active {
+  background: var(--accent-soft);
+}
+.ft-hit.active {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.ft-empty {
+  padding: 22px 14px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* ---------- 跳转高亮 ---------- */
+.ft-flash {
+  animation: ft-flash 1.8s ease;
+  border-radius: 6px;
+}
+@keyframes ft-flash {
+  0% {
+    background: color-mix(in oklab, var(--accent) 30%, transparent);
+    box-shadow: 0 0 0 6px color-mix(in oklab, var(--accent) 30%, transparent);
+  }
+  100% {
+    background: transparent;
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
+
+/* ---------- 窄屏适配 ---------- */
+@media (max-width: 760px) {
+  #foc-tools {
+    top: 6px;
+    right: 8px;
+    font-size: 11.5px;
+  }
+  #foc-tools button {
+    height: 24px;
+    padding: 0 7px;
+  }
+  #foc-tools .ft-label {
+    display: none;
+  }
+  #ft-search {
+    padding-top: 5vh;
+  }
+}
+
+/* ---------- 打印时隐藏工具条 ---------- */
+@media print {
+  #foc-tools,
+  #ft-search {
+    display: none !important;
+  }
+  .ft-table-scroll {
+    overflow: visible !important;
+  }
+}
+
+html[data-rhine] body :is(button, input, select, pre, .card, .module-card, .ft-toolbar, .ft-tool, .ft-search-box, .ft-code-wrap, .panel, .note, .box, .chapter-card, .section-card, .viz, #foc-tools, .mp-card, #btn-settings, .ft-search) {
+  border-radius: 0;
+  box-shadow: none;
+}

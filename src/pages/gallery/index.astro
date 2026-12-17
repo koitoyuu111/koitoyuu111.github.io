@@ -1,0 +1,80 @@
+---
+import Secondary from "../../components/Secondary.astro";
+interface Photo {
+	src: string;
+	title: string;
+	desc: string;
+}
+
+const photos: Photo[] = [
+	{
+		src: "/images/project-mspm0.png",
+		title: "TwoSunday 控制板",
+		desc: "MSPM0G3507 双轮差速机器人自制 PCB",
+	},
+	{
+		src: "/images/project-2026-1.jpg",
+		title: "2026 电赛校赛 D 题",
+		desc: "K230 云台视觉追踪系统",
+	},
+	{
+		src: "/images/project-2026-2.jpg",
+		title: "2026 电赛校赛 D 题",
+		desc: "云台与小车协同调试",
+	},
+	{
+		src: "/images/project-2025-1.jpg",
+		title: "2025 广东工科赛",
+		desc: "K230 视觉排爆机器人",
+	},
+	{
+		src: "/images/project-2025-2.jpg",
+		title: "2025 广东工科赛",
+		desc: "排爆小车结构细节",
+	},
+	{
+		src: "/images/project-bluetooth.jpg",
+		title: "STM32 蓝牙手柄",
+		desc: "双摇杆 4 路 ADC DMA + 9 键输入",
+	},
+];
+---
+<Secondary section="gallery" title="硬件实拍" label="Image archive / 工程影像" count={photos.length} unit="Images / 影像">
+  <div slot="side">
+    <div class="record-label">01 / Photo index</div>
+    <div class="record-side-title">实拍目录</div>
+    <div class="record-links">
+      {[...new Set(photos.map(photo => photo.title))].map(name => (
+        <a href={`#photo-${photos.findIndex(p => p.title === name)}`}>{name} ↓</a>
+      ))}
+    </div>
+    <p>点击照片进入灯箱，滚轮或双指可缩放。</p>
+    <a class="record-nav-link" href="/works/">浏览工程作品 →</a>
+  </div>
+  <div class="record-photos" data-pagefind-body>
+    {photos.map((photo, index) => (
+      <a href={photo.src} id={`photo-${index}`} data-fancybox="gallery" data-caption={photo.title + " · " + photo.desc}>
+        <div><img src={photo.src} alt={photo.desc} width="560" height="420" loading="lazy" /></div>
+        <span class="record-label">{String(index + 1).padStart(2, "0")} / {photo.title}</span>
+        <strong>{photo.desc}</strong>
+      </a>
+    ))}
+  </div>
+</Secondary>
+<script>
+  import { Fancybox, PanzoomAction } from "@fancyapps/ui";
+  import "@fancyapps/ui/dist/fancybox/fancybox.css";
+  function mountGallery() {
+    const grid = document.querySelector<HTMLElement>(".record-photos");
+    if (!grid || grid.dataset.bound) return;
+    grid.dataset.bound = "true";
+    Fancybox.bind(grid, '[data-fancybox="gallery"]', { Carousel: { Zoomable: { Panzoom: { wheelAction: PanzoomAction.Zoom } } } });
+    document.addEventListener("astro:before-swap", () => {
+      Fancybox.unbind(grid);
+      Fancybox.close();
+      delete grid.dataset.bound;
+    }, { once: true });
+  }
+  document.addEventListener("astro:page-load", mountGallery);
+  mountGallery();
+</script>

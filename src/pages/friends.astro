@@ -1,0 +1,42 @@
+---
+import Secondary from "../components/Secondary.astro";
+import SecondaryProfile from "../components/SecondaryProfile.astro";
+import order from "../content/friends/_order.json";
+interface Friend {
+  name: string;
+  introduction: string;
+  avatar: string;
+  url: string;
+  friendsPage: string;
+}
+const entries = import.meta.glob<Friend>(["../content/friends/*.json", "!../content/friends/_order.json"], {
+  eager: true, import: "default"
+});
+const files = (order as string[]).map(v => v.replace(/\.json$/, ""));
+const valid = (url: string) => /^https?:\/\//i.test(url);
+const friends = Object.entries(entries).map(([path, data]) => {
+  const key = path.split("/").pop()!.replace(/\.json$/, "");
+  const position = files.indexOf(key);
+  return { ...data, key, rank: position < 0 ? Infinity : position };
+}).filter(f => [f.avatar, f.url, f.friendsPage].every(valid))
+  .sort((a, b) => a.rank - b.rank || a.key.localeCompare(b.key));
+---
+<Secondary section="friends" title="友情链接" label="External nodes / 友链目录" count={friends.length} unit="Sites / 站点">
+  <SecondaryProfile slot="side" />
+  <div class="record-prose" data-pagefind-body>
+    {friends.length === 0 && <p>暂无友链，欢迎交换链接。</p>}
+    {friends.map(f =>
+      <div class="record-row record-friend">
+        <img src={f.avatar} loading="lazy" referrerpolicy="no-referrer" alt="" width="52" height="52" />
+        <div>
+          <a class="record-name" href={f.url} target="_blank" rel="noopener noreferrer">{f.name} ↗</a>
+          <p>{f.introduction}</p>
+        </div>
+        <a href={f.friendsPage} target="_blank" rel="noopener noreferrer">友链页 ↗</a>
+      </div>
+    )}
+    <h2>交换链接</h2>
+    <p>请通过 <a href="https://github.com/koitoyuu111">GitHub</a> 或
+      <a href="mailto:Li13268096469@163.com">邮件</a> 联系我，附上站点名称、网址、头像、简短介绍和友链页地址。</p>
+  </div>
+</Secondary>

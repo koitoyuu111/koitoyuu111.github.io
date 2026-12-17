@@ -1,0 +1,20 @@
+---
+interface Props { album?: boolean }
+const { album } = Astro.props;
+const links = [
+  ["GitHub", "https://github.com/koitoyuu111"],
+  ["Bilibili", "https://space.bilibili.com/455256147"],
+];
+---
+<div class="record-label">{album ? "03 / Works record" : "01 / Researcher"}</div>
+<a class="record-cover" href="/posts/about-me/">
+  <img src="/images/avatar.webp" width="300" height="300" alt="こいとゆう的头像" />
+  <span>RL-000-ME / KOITOYUU</span>
+</a>
+<div class="record-side-title">こいとゆう{album && " 作品集"}</div>
+<p>嵌入式开发 · 机器视觉</p>
+<slot />
+<div class="record-links">
+  <a href="/posts/about-me/">关于我 →</a>
+  {links.map(([name, href]) => <a href={href} rel="noopener noreferrer" target="_blank">{name} ↗</a>)}
+</div>

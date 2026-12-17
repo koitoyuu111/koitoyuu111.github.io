@@ -1,0 +1,317 @@
+---
+import { readFileSync } from "node:fs";
+
+// Motion measurements adapted from LBEILC/RhineLabUI (MIT, /rhine/LICENSE.txt).
+// Embed them with the first paint so playback doesn't wait on a second request.
+const tracks = readFileSync("public/rhine/boot-tracks.json", "utf8");
+const contour = "M295 71C295 38 273 15 240 15C206 15 187 41 155 71C123 102 104 128 70 128C37 128 15 104 15 71C15 38 37 15 70 15C104 15 123 41 155 71C187 102 206 128 240 128C273 128 295 104 295 71Z";
+---
+<div id="boot" hidden role="dialog" aria-modal="true" aria-label="档案终端开机" data-pagefind-ignore>
+  <div class="boot-white" aria-hidden="true"></div>
+  <div class="boot-brand" aria-hidden="true">
+    <strong>KOITOYUU</strong>
+    <span>EMBEDDED SYSTEMS</span>
+    <span>ARCHIVE <b>OS</b></span>
+  </div>
+  <small class="boot-credit" aria-hidden="true">POWERED BY RHINE LAB</small>
+  <svg class="boot-scene" aria-hidden="true" viewBox="-960 -540 1920 1080" fill="currentColor">
+    <text data-access x="-164" y="7" font-size="19"></text>
+    <g data-logo>
+      <path data-draw d={contour} pathLength="1" fill="none" stroke="currentColor"/>
+      <g stroke="currentColor" stroke-width="15">
+        <path data-plus d="M-24 0H24M0 -24V24"/>
+        <path data-minus d="M-23 0H23"/>
+      </g>
+      <text data-letters x="19" y="174" font-size="18" font-weight="700" letter-spacing="24"></text>
+    </g>
+    <text data-auth x="-29" y="8" font-size="22"></text>
+    <g data-scan>
+      <g data-rings fill="none" stroke="currentColor" stroke-width="2.4">
+        <circle pathLength="360"/>
+        <circle pathLength="360" stroke="white" stroke-width="4"/>
+        <circle pathLength="360"/>
+        <circle pathLength="360"/>
+        <circle pathLength="360"/>
+        <circle pathLength="360"/>
+      </g>
+      <g data-dots>
+        <circle/><circle/>
+        <circle/><circle fill="white"/>
+        {Array.from({length:6},()=> <circle/>)}
+        <circle/>
+      </g>
+    </g>
+    <text data-permission text-anchor="middle" y="10" font-size="26.5">PERMISSION AUTHORIZED</text>
+    <g data-welcome text-anchor="middle">
+      <rect data-panel x="-235" y="-196" width="470" height="392"/>
+      <text data-heading y="-87" font-size="56" font-weight="700">WELCOME TO</text>
+      <g data-name font-size="49" font-weight="800" letter-spacing="10">
+        <text x="5" y="-25">KOITOYUU</text>
+        <clipPath id="boot-ink"><rect data-highlight x="-205" y="-70" height="60" width="0"/></clipPath>
+        <g clip-path="url(#boot-ink)">
+          <rect x="-205" y="-70" width="410" height="60"/>
+          <text x="5" y="-25" fill="white">KOITOYUU</text>
+        </g>
+        <g transform="translate(-101 56) scale(.655)" stroke="currentColor" fill="none">
+          <path d={contour} stroke-width="26" pathLength="1" stroke-dasharray=".9725 .0275" stroke-dashoffset="-.211"/>
+          <path d="M48 71h48M72 47v48M214 71h46" stroke-width="15"/>
+          <text x="166" y="174" font-size="18" letter-spacing="24" fill="currentColor" stroke="none">KOITOYUU</text>
+        </g>
+      </g>
+      <text data-database y="31" font-size="34" font-weight="700" letter-spacing="1">TECHNICAL ARCHIVE</text>
+    </g>
+  </svg>
+  <button id="skip" type="button" aria-keyshortcuts="Escape Enter Space">跳过 &nbsp; SKIP <span>↗</span></button>
+  <script is:inline type="application/json" data-curves set:html={tracks} />
+</div>
+
+<script is:inline data-astro-rerun>
+(() => {
+  const boot = document.getElementById("boot");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  if (!boot || reduced.matches) return;
+  try {
+    if (sessionStorage.getItem("rhine_boot_seen") === "1") return;
+    sessionStorage.setItem("rhine_boot_seen", "1");
+  } catch { return; }
+
+  const el = name => boot.querySelector("[data-" + name + "]");
+  const tracks = JSON.parse(el("curves").textContent);
+  const skip = boot.querySelector("#skip");
+  const scene = boot.querySelector(".boot-scene");
+  const white = boot.querySelector(".boot-white");
+  const brand = boot.querySelector(".boot-brand").children;
+  const powered = boot.querySelector(".boot-credit");
+  const [access, logo, draw, plus, minus, letters, auth, scan, permission, welcome, panel, heading, name, highlight, database] =
+    ["access", "logo", "draw", "plus", "minus", "letters", "auth", "scan", "permission", "welcome", "panel", "heading", "name", "highlight", "database"].map(el);
+  const rings = el("rings").children, dots = el("dots").children;
+  const clamp = x => Math.max(0,Math.min(x,1));
+  const progress = (v,a,b) => clamp((v-a)/(b-a));
+  const smooth = v => v*v*(3-2*v);
+  const rad = Math.PI/180;
+  const attr = (node, key, value) => node.setAttribute(key, value);
+  const opacity = (node, value) => node.style.opacity = Number(value);
+  const typed = (node, text) => {
+    if (node.textContent !== text) node.textContent = text;
+  };
+  // Keep the reference's frame coordinates but shorten the long holds.
+  // Key cuts are discrete. Positions use the fractional frame between them.
+  const times = [
+    [0,170], [390,187], [630,229], [1080,261], [1370,282],
+    [1820,363], [2190,421], [2590,487], [3640,569],
+    [3850,588], [4150,611], [4310,626], [4500,654], [4690,673],
+  ];
+  function sample(keys,t,column=1) {
+    if (t <= keys[0][0]) return keys[0][column];
+    for (let i=1;i<keys.length;i++) {
+      const a=keys[i-1],b=keys[i];
+      if (t<=b[0]) return a[column]+(b[column]-a[column])*progress(t,a[0],b[0]);
+    }
+    return keys[keys.length-1][column];
+  }
+  const at = (key,frame,column) => sample(tracks[key],frame,column);
+  const count = [1,1,3,4,5,6,9,11,12,14,17,18,19,20,22,23,25,26];
+  let portrait = false;
+  function layout() {
+    const aspect = innerWidth/innerHeight;
+    portrait = aspect < .94;
+    const width = portrait ? 688 : Math.min(1920,Math.max(1100,1080*aspect));
+    const height = width/aspect;
+    attr(scene,"viewBox",[-width/2,-height/2,width,height].join(" "));
+    attr(auth,"text-anchor",portrait?"middle":"start");
+    attr(auth,"x",portrait?0:-29);
+    attr(auth,"y",portrait?148:8);
+    attr(auth,"font-size",portrait?25:22);
+    attr(access,"font-size",portrait?24:19);
+    attr(access,"x",portrait?-198:-164);
+  }
+  function renderLogo(f) {
+    const value = key => at("logo."+key,f);
+    const start = f<420?value("draw"):value("movingCut")+.0275;
+    const length = f<420?at("logo.draw",f,2)-start:.9725;
+    const x = value("leftEdge")-962;
+    attr(logo,"transform",portrait
+      ? "translate(-148 "+(-78+(x+148)*.18)+") scale(.955)"
+      : "translate("+x+" -78) scale(.955)");
+    attr(draw,"stroke-dasharray",length+" "+(1-length));
+    attr(draw,"stroke-dashoffset",-start);
+    attr(draw,"stroke-width",value("strokeWidth"));
+    const scale = value("symbolScale");
+    attr(plus,"transform","translate("+value("plusX")+" 71) rotate("+value("plusAngle")+") scale("+scale+")");
+    attr(minus,"transform","translate("+value("minusX")+" 71) scale("+scale*value("minusWidth")/46+" "+scale+")");
+    const type = (text,a,b) => f<a ? "" : text.slice(0,1+Math.floor(progress(f,a,b)*(text.length-1)));
+    typed(letters,type("KOITOYUU",232,255));
+    let message = type("ID CONFIRMED",282,295);
+    if (f>=320) message += " / "+type("KOITOYUU",321,339);
+    if (f>=363) message = type("REQUEST RECEIVED",367,389);
+    if (f>=421) message = type("START PROCESSING",423,440)+"...".slice(0,Math.floor(progress(f,445,457)*3));
+    typed(auth,message?"▸   "+message:"");
+  }
+  function arc(i,r,start,sweep,x=0,y=0) {
+    const node = rings[i];
+    attr(node,"r",r);
+    attr(node,"stroke-dasharray",sweep+" 360");
+    attr(node,"transform","translate("+x+" "+y+") rotate("+start+")");
+  }
+  function dot(i,distance,angle,r) {
+    attr(dots[i],"cx",distance*Math.cos(angle));
+    attr(dots[i],"cy",distance*Math.sin(angle));
+    attr(dots[i],"r",r);
+  }
+  function renderScan(f) {
+    const v = key => at("scan."+key,f);
+    const radius=v("radius"), whiteRadius=v("whiteRadius");
+    arc(0,radius,v("outerStart"),v("outerSweep"));
+    arc(1,whiteRadius,v("whiteStart"),v("whiteSweep"));
+    for(let i=0;i<2;i++) {
+      arc(2+i,v("innerRadius"),v("innerStart")+180*i,v("innerSweep"));
+      const side = column => at("orbit.sides",f,column);
+      arc(4+i,side(5),side(6+i),side(8+i),side(1+i*2)-960,side(2+i*2)-540);
+      dot(i,v("orbitRadius"),rad*v("orbit")+i*Math.PI,v("dotRadius"));
+    }
+    dot(2,radius,rad*(v("outerStart")+v("outerSweep")),v("blackCap"));
+    dot(3,whiteRadius,rad*v("whiteStart"),v("whiteCap"));
+    const x=at("orbit.orbit",f)-959.5, y=at("orbit.orbit",f,2)-539.5;
+    for(let i=0;i<6;i++) {
+      dot(4+i,Math.hypot(x,y),Math.atan2(y,x)+i*Math.PI/3,at("orbit.dotGrowth",f-548-i*3));
+    }
+    const pulse = smooth(progress(f,545,547))*(1-smooth(progress(f,547,551)));
+    dot(10,0,0,at("orbit.core",f)*(1-pulse)+at("orbit.coreFlash",f)*pulse);
+    opacity(scan,at("ringOpacity",f));
+    const tracking = at("scanTracking",f);
+    attr(permission,"letter-spacing",portrait?Math.min(tracking,12):tracking);
+    opacity(permission,progress(f,487,497)*at("permissionOpacity",f));
+  }
+  function renderWelcome(f) {
+    const intro = smooth(progress(f,569,577));
+    opacity(panel,1-intro);
+    attr(heading,"fill",intro<.5?"white":"currentColor");
+    opacity(name,f>=588);
+    attr(highlight,"width",at("highlightKeys",f));
+    opacity(database,smooth(progress(f,626,634)));
+    const exit = smooth(progress(f,664,673));
+    attr(welcome,"transform","scale("+(1-exit*.46)+")");
+    welcome.style.filter = exit ? "blur("+exit*8+"px)" : "none";
+    opacity(welcome,1-exit**3);
+    opacity(white,smooth(progress(f,654,672)));
+  }
+
+  let revealed=false, raf;
+  function reveal() {
+    if (revealed) return;
+    revealed=true;
+    document.dispatchEvent(new CustomEvent("rhine:reveal"));
+  }
+  function finish() {
+    boot.hidden=true;
+    cancelAnimationFrame(raf);
+    clearTimeout(timer);
+    skip.onclick=null;
+    removeEventListener("resize",layout);
+    reduced.removeEventListener("change",finish);
+    document.removeEventListener("keydown",capture,true);
+    document.removeEventListener("astro:before-swap",finish);
+    reveal();
+  }
+  function capture(event) {
+    event.stopPropagation();
+    if (["Enter"," ","Escape"].includes(event.key)) {
+      event.preventDefault();
+      finish();
+    } else if (event.key==="Tab") {
+      event.preventDefault();
+      skip.focus();
+    }
+  }
+  function tick(now) {
+    const ms=(Math.max(0,now-start))*1.5;
+    if (boot.hidden || !boot.isConnected || ms>=4840) return finish();
+    const f=sample(times,ms);
+    const frame=Math.floor(f);
+    boot.dataset.bootFrame=frame;
+    opacity(access,f<227);
+    if(f<227) typed(access,"ACCESS PERMISSION REQUIRED".slice(0,count[Math.min(frame-170,17)]));
+    opacity(logo,f>=229 && f<487);
+    opacity(auth,f>=282 && f<487);
+    if(f>=229 && f<487) renderLogo(f);
+    if(f<315 || !brand[2].style.opacity || +brand[2].style.opacity<1 || brand[2].style.transform!=="translateX(0px)") {
+      for (let i=0;i<brand.length;i++) {
+        const local=f-278-i*2;
+        const x=tracks.brandX[Math.max(0,Math.floor(local))]||0;
+        opacity(brand[i],at("brandOpacity",local));
+        brand[i].style.transform="translateX("+x*.66+"px)";
+      }
+      powered.style.clipPath="inset(0 "+(100*(1-progress(f,279,295)))+"% 0 0)";
+    }
+    if(f>=487 && f<569) renderScan(f);
+    else { opacity(scan,0); opacity(permission,0); }
+    if(f>=569) renderWelcome(f);
+    else opacity(welcome,0);
+    if(ms>=4590) {
+      reveal();
+      opacity(boot,1-smooth(progress(ms,4640,4840)));
+    }
+    raf=requestAnimationFrame(tick);
+  }
+  layout();
+  const start=performance.now();
+  const timer=setTimeout(finish,3250);
+  skip.onclick=finish;
+  addEventListener("resize",layout);
+  reduced.addEventListener("change",finish);
+  document.addEventListener("keydown",capture,true);
+  document.addEventListener("astro:before-swap",finish,{once:true});
+  boot.hidden=false;
+  tick(start);
+})();
+</script>
+
+<style>
+  #boot[hidden] { display:none }
+  #boot {
+    position:fixed;
+    inset:0;
+    z-index:1000;
+    isolation:isolate;
+    overflow:hidden;
+    color:#080a08;
+    background:radial-gradient(ellipse at 51% 48%,#e7e7e1,#e3e1dc 76%,#e4dfdb);
+    font-family:"Century Gothic","Segoe UI",Arial,sans-serif;
+    font-weight:650;
+    touch-action:none;
+    user-select:none;
+  }
+  .boot-white,.boot-scene { position:absolute;inset:0;width:100%;height:100%; }
+  .boot-white { background:#fff;opacity:0; }
+  .boot-brand {
+    position:absolute;
+    top:max(6.4vh,28px);
+    left:var(--edge);
+    display:grid;
+    line-height:1.1;
+    font-size:clamp(9px,.86vw,17px);
+    letter-spacing:.13em;
+  }
+  .boot-brand strong { font-size:2.75em;letter-spacing:-.035em;font-weight:800; }
+  .boot-brand span:last-child { margin-top:.24em;letter-spacing:.48em; }
+  .boot-brand b { letter-spacing:0; }
+  .boot-credit { position:absolute;bottom:max(4.5vh,24px);right:var(--edge);font-size:clamp(10px,.8vw,16px); }
+  .boot-credit::after { content:"";display:inline-block;background:currentColor;width:1.5em;height:.33em;margin-left:1em;vertical-align:.15em; }
+  #skip {
+    position:absolute;
+    right:var(--edge);
+    top:max(10vh,38px);
+    font-size:clamp(12px,.8vw,16px);
+    font-weight:600;
+    letter-spacing:.06em;
+    color:#51534e;
+    padding:12px 0 12px 12px;
+  }
+  #skip span { margin-left:1.15em;font-size:1.45em; }
+  #skip:hover,#skip:focus-visible { color:#000; }
+  @media (max-width:600px) {
+    .boot-brand { left:6vw; }
+    .boot-credit { right:6vw; }
+    #skip { top:max(5.8vh,20px);right:6vw; }
+  }
+</style>

@@ -1,0 +1,23 @@
+---
+import { getEntry, render } from "astro:content";
+import Secondary from "../components/Secondary.astro";
+import SecondaryProfile from "../components/SecondaryProfile.astro";
+const info = await getEntry("spec", "about-privacy");
+if (!info) throw new Error("Missing about-privacy.md");
+const { Content } = await render(info);
+---
+<Secondary section="about-privacy" title="关于与隐私政策" label="Site information / 站点信息">
+  <SecondaryProfile slot="side" />
+  <div class="record-prose" data-pagefind-body>
+    <Content />
+    <h2>开源项目与致谢</h2>
+    <p>本站为个人技术博客，终端设计参考
+      <a href="https://github.com/Rhine-Music-Database/Rhine-Music-Database">Rhine Music Database</a>
+      和 <a href="https://github.com/LBEILC/RhineLabUI">RhineLabUI</a>。
+      《明日方舟》及莱茵生命相关视觉由原权利人所有，本站与鹰角网络无官方关联。</p>
+    <p>Rhine Music Database 使用 MIT 许可证。
+      <a href="https://github.com/Rhine-Music-Database/Rhine-Music-Database/blob/main/LICENSE">查看项目许可 ↗</a>　
+      <a href="https://github.com/Rhine-Music-Database/Rhine-Music-Database/blob/main/NOTICE">查看第三方资源说明 ↗</a>
+    </p>
+  </div>
+</Secondary>

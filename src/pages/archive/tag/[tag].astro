@@ -1,0 +1,10 @@
+---
+import { getCollection } from "astro:content";
+import SecondaryArchive from "../../../components/SecondaryArchive.astro";
+export async function getStaticPaths() {
+  const posts = await getCollection("posts", p => !p.data.draft);
+  const tags = new Set(posts.flatMap(p => p.data.tags));
+  return Array.from(tags, tag => ({ params: { tag }, props: { tag } }));
+}
+---
+<SecondaryArchive tag={Astro.props.tag} />

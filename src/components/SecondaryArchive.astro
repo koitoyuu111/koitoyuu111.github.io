@@ -1,0 +1,46 @@
+---
+import { getCollection } from "astro:content";
+import Secondary from "./Secondary.astro";
+import SecondaryFilter from "./SecondaryFilter.astro";
+
+interface Props { tag?: string }
+const { tag } = Astro.props;
+const posts = (await getCollection("posts", p => !p.data.draft))
+  .sort((a,b) => b.data.published.getTime() - a.data.published.getTime());
+const visible = posts.filter(p => !tag || p.data.tags.includes(tag));
+const years = [...new Set(visible.map(p => p.data.published.getUTCFullYear()))];
+const counts = new Map<string, number>();
+for (const {data} of posts) {
+  for (const t of new Set(data.tags)) counts.set(t, (counts.get(t) ?? 0) + 1);
+}
+const tagLink = (tag: string) => `/archive/tag/${encodeURIComponent(tag)}/`;
+---
+<Secondary section="archive" title={tag ? `标签 · ${tag}` : "文章归档"} label="Technical archive / 时间索引" count={visible.length} unit="Articles / 文章">
+  <div class="record-index" slot="side">
+    <div class="record-label">01 / Tag index</div>
+    <a class="record-index-all" href="/archive/" aria-current={!tag ? "page" : undefined}>全部文章 <small>{posts.length}</small></a>
+    <div class="record-tags">
+      {Array.from(counts).sort((a, b) => b[1] - a[1]).map(([text, n]) =>
+        <a href={tagLink(text)} aria-current={tag === text ? "page" : undefined}>{text} <small>{n}</small></a>
+      )}
+    </div>
+  </div>
+  <SecondaryFilter placeholder="搜索文章或标签" years={years} />
+  {years.map(year => (
+    <section class="record-year" data-year-group>
+      <h2>{year}</h2>
+      {visible.filter(p => p.data.published.getUTCFullYear() === year).map(({data,slug}) => (
+        <div class="record-row record-entry" data-year={year} data-record={[data.title, ...data.tags, data.description].join(" ")}>
+          <time datetime={data.published.toISOString()}>{data.published.toISOString().slice(5,10).replace("-"," / ")}</time>
+          <div>
+            <a class="record-name" href={`/posts/${slug}/`}>{data.title}</a>
+            <div class="record-subtags">
+              {data.tags.map(t => <a href={tagLink(t)}>{t}</a>)}
+            </div>
+          </div>
+          <a class="record-go" href={`/posts/${slug}/`} aria-label={`阅读${data.title}`}>→</a>
+        </div>
+      ))}
+    </section>
+  ))}
+</Secondary>

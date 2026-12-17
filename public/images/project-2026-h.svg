@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540" role="img" aria-label="2026 电赛 H 题满分省一：移动滚球平衡车四节点架构图">
+<defs>
+<linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#070d19"/><stop offset="52%" stop-color="#0d172a"/><stop offset="100%" stop-color="#111c33"/></linearGradient>
+<radialGradient id="gC" cx="18%" cy="28%" r="42%"><stop offset="0%" stop-color="#38bdf8" stop-opacity=".2"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/></radialGradient>
+<radialGradient id="gE" cx="50%" cy="84%" r="45%"><stop offset="0%" stop-color="#34d399" stop-opacity=".16"/><stop offset="100%" stop-color="#34d399" stop-opacity="0"/></radialGradient>
+<radialGradient id="gA" cx="86%" cy="30%" r="36%"><stop offset="0%" stop-color="#f59e0b" stop-opacity=".18"/><stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/></radialGradient>
+<linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#f59e0b" stop-opacity=".24"/><stop offset="100%" stop-color="#fbbf24" stop-opacity=".1"/></linearGradient>
+<linearGradient id="card" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#16223b" stop-opacity=".92"/><stop offset="100%" stop-color="#0e172a" stop-opacity=".95"/></linearGradient>
+<linearGradient id="ball" x1="25%" y1="20%" x2="80%" y2="85%"><stop offset="0%" stop-color="#f8fafc"/><stop offset="45%" stop-color="#94a3b8"/><stop offset="100%" stop-color="#334155"/></linearGradient>
+<pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0v32" fill="none" stroke="#334155" stroke-opacity=".22" stroke-width=".8"/><circle cx="0" cy="0" r="1" fill="#475569" fill-opacity=".35"/></pattern>
+<filter id="glow" x="-15%" y="-15%" width="130%" height="130%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<marker id="aC" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 1l10 4-10 4z" fill="#38bdf8"/></marker>
+<marker id="aA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 1l10 4-10 4z" fill="#fbbf24"/></marker>
+<marker id="aG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 1l10 4-10 4z" fill="#34d399"/></marker>
+<style>
+.s{font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif}
+.m{font-family:"JetBrains Mono","Fira Code",Consolas,ui-monospace,monospace}
+.tg{font-size:10px;font-weight:700;letter-spacing:.9px}
+.tt{font-size:17px;font-weight:700;fill:#f8fafc}
+.it{font-size:12px;fill:#cbd5e1}
+.sb{font-size:11px;fill:#94a3b8}
+.bt{font-size:11px;font-weight:700}
+.bs{font-size:10px;fill:#cbd5e1}
+</style>
+</defs>
+
+<rect width="960" height="540" rx="18" fill="url(#bg)"/>
+<rect width="960" height="540" rx="18" fill="url(#grid)"/>
+<rect width="960" height="540" rx="18" fill="url(#gC)"/>
+<rect width="960" height="540" rx="18" fill="url(#gE)"/>
+<rect width="960" height="540" rx="18" fill="url(#gA)"/>
+<rect x="1" y="1" width="958" height="538" rx="17" fill="none" stroke="#334155" stroke-opacity=".65" stroke-width="1.5"/>
+
+<g transform="translate(32,24)">
+  <rect width="388" height="30" rx="15" fill="url(#gold)" stroke="#fbbf24" stroke-opacity=".65"/>
+  <polygon points="18,9 20,14 25,14 21,17 22.5,22 18,19 13.5,22 15,17 11,14 16,14" fill="#fbbf24"/>
+  <text x="34" y="19.5" class="s" font-size="13" font-weight="700" fill="#fde68a">2026 全国大学生电子设计竞赛 H 题 · 满分省一</text>
+  <text x="2" y="59" class="s" font-size="22" font-weight="800" fill="#f8fafc">移动滚球平衡车 · 四节点分布式实时控制架构</text>
+  <g transform="translate(612,8)">
+    <rect width="88" height="24" rx="12" fill="#0f172a" stroke="#38bdf8" stroke-opacity=".55"/>
+    <text x="44" y="15.5" text-anchor="middle" class="m" font-size="11" fill="#7dd3fc">1000Hz PD</text>
+    <rect x="96" width="92" height="24" rx="12" fill="#0f172a" stroke="#34d399" stroke-opacity=".55"/>
+    <text x="142" y="15.5" text-anchor="middle" class="m" font-size="11" fill="#6ee7b7">200Hz 差速</text>
+    <rect x="196" width="88" height="24" rx="12" fill="#0f172a" stroke="#fbbf24" stroke-opacity=".55"/>
+    <text x="240" y="15.5" text-anchor="middle" class="m" font-size="11" fill="#fde68a">25cm 滚球管</text>
+  </g>
+  <text x="896" y="56" text-anchor="end" class="m" font-size="11" fill="#94a3b8">Event-Driven PD + Inertial Feedforward</text>
+</g>
+<line x1="32" y1="98" x2="928" y2="98" stroke="#334155" stroke-opacity=".65"/>
+
+<!-- NODE 1: MaixCam2 -->
+<g transform="translate(32,122)">
+  <rect width="228" height="164" rx="14" fill="url(#card)" stroke="#38bdf8" stroke-opacity=".65" stroke-width="1.5"/>
+  <rect width="228" height="4" rx="2" fill="#38bdf8" filter="url(#glow)"/>
+  <text x="16" y="25" class="m tg" fill="#38bdf8">NODE 01 · VISION &amp; WEB</text>
+  <text x="16" y="49" class="s tt">MaixCam2 视觉节点</text>
+  <line x1="16" y1="62" x2="212" y2="62" stroke="#1e293b"/>
+  <circle cx="22" cy="82" r="3" fill="#38bdf8"/><text x="32" y="86" class="s it">YOLO11 灰度检测 (ball_gray)</text>
+  <circle cx="22" cy="105" r="3" fill="#38bdf8"/><text x="32" y="109" class="m it">ROI 640×100 · Center=316</text>
+  <circle cx="22" cy="128" r="3" fill="#38bdf8"/><text x="32" y="132" class="s it">板载 Flask:8000 无线图传</text>
+  <rect x="16" y="141" width="196" height="16" rx="4" fill="#0c4a6e" fill-opacity=".45"/>
+  <text x="114" y="152.5" text-anchor="middle" class="m" font-size="10" fill="#bae6fd">Condition + jpg_seq 按需编码</text>
+</g>
+
+<!-- BUS 1 -->
+<line x1="262" y1="204" x2="346" y2="204" stroke="#38bdf8" stroke-width="2.4" marker-end="url(#aC)" filter="url(#glow)"/>
+<rect x="267" y="170" width="76" height="24" rx="6" fill="#0f172a" stroke="#38bdf8" stroke-opacity=".7"/>
+<text x="305" y="185.5" text-anchor="middle" class="m bt" fill="#7dd3fc">USART6</text>
+<text x="305" y="222" text-anchor="middle" class="m bs">921600 bps</text>
+<text x="305" y="236" text-anchor="middle" class="m" font-size="9.5" fill="#64748b">5B 视觉坐标帧</text>
+
+<!-- NODE 2: Ball STM32F407 -->
+<g transform="translate(352,114)">
+  <rect width="256" height="180" rx="14" fill="url(#card)" stroke="#818cf8" stroke-opacity=".82" stroke-width="1.8"/>
+  <rect width="256" height="4" rx="2" fill="#818cf8" filter="url(#glow)"/>
+  <text x="16" y="25" class="m tg" fill="#a5b4fc">NODE 02 · BALL CONTROLLER</text>
+  <text x="16" y="50" class="s tt">球管主控 STM32F407</text>
+  <line x1="16" y1="63" x2="240" y2="63" stroke="#1e293b"/>
+  <circle cx="22" cy="83" r="3" fill="#818cf8"/><text x="32" y="87" class="s it">TIM8 1000Hz 事件驱动 PD 环</text>
+  <circle cx="22" cy="106" r="3" fill="#818cf8"/><text x="32" y="110" class="s it">惯性前馈偏置 (+24px / -32px)</text>
+  <circle cx="22" cy="129" r="3" fill="#818cf8"/><text x="32" y="133" class="s it">软 I2C OLED · WT9011 · VOFA+</text>
+  <rect x="16" y="146" width="224" height="22" rx="6" fill="#312e81" fill-opacity=".45" stroke="#818cf8" stroke-opacity=".35"/>
+  <text x="128" y="160.5" text-anchor="middle" class="m" font-size="10.5" fill="#c7d2fe">PRIMASK 原子消费 · ±0.8 rad 保护</text>
+</g>
+
+<!-- BUS 2 -->
+<line x1="610" y1="204" x2="694" y2="204" stroke="#fbbf24" stroke-width="2.4" marker-end="url(#aA)" filter="url(#glow)"/>
+<rect x="615" y="170" width="76" height="24" rx="6" fill="#0f172a" stroke="#fbbf24" stroke-opacity=".7"/>
+<text x="653" y="185.5" text-anchor="middle" class="m bt" fill="#fde68a">CAN2</text>
+<text x="653" y="222" text-anchor="middle" class="m bs">1 Mbps</text>
+<text x="653" y="236" text-anchor="middle" class="m" font-size="9.5" fill="#64748b">0x102 位置速度</text>
+
+<!-- NODE 3: DM4310 -->
+<g transform="translate(700,122)">
+  <rect width="228" height="164" rx="14" fill="url(#card)" stroke="#f59e0b" stroke-opacity=".7" stroke-width="1.5"/>
+  <rect width="228" height="4" rx="2" fill="#f59e0b" filter="url(#glow)"/>
+  <text x="16" y="25" class="m tg" fill="#fbbf24">NODE 03 · ACTUATOR</text>
+  <text x="16" y="49" class="s tt">DM4310 滚球直管</text>
+  <g transform="translate(114,96)">
+    <g transform="rotate(-8)">
+      <rect x="-86" y="-11" width="172" height="22" rx="11" fill="#0f172a" stroke="#fbbf24" stroke-opacity=".65" stroke-width="1.4"/>
+      <line x1="-74" y1="0" x2="74" y2="0" stroke="#475569" stroke-dasharray="4 4"/>
+      <circle cx="24" cy="0" r="8" fill="url(#ball)" stroke="#f8fafc" stroke-width=".9"/>
+    </g>
+    <circle cx="0" cy="0" r="5" fill="#f59e0b"/>
+    <polygon points="0,5 -8,20 8,20" fill="#334155" stroke="#fbbf24" stroke-opacity=".6"/>
+  </g>
+  <text x="16" y="135" class="s it">25.0 cm 一维滚球管 (≈23.48 px/cm)</text>
+  <text x="16" y="153" class="m sb">ID=2 · Pos-Vel · 倾角平衡钢球</text>
+</g>
+
+<!-- BUS 3: Bluetooth -->
+<line x1="480" y1="364" x2="480" y2="300" stroke="#34d399" stroke-width="2.6" marker-end="url(#aG)" filter="url(#glow)"/>
+<rect x="494" y="313" width="256" height="36" rx="8" fill="#0f172a" stroke="#34d399" stroke-opacity=".72"/>
+<text x="506" y="328" class="m bt" fill="#6ee7b7">EBM-H63 蓝牙 460800 bps (7B 帧)</text>
+<text x="506" y="342" class="s" font-size="10.5" fill="#cbd5e1">实时下发任务号与加 / 减速惯性前馈标志</text>
+
+<!-- NODE 4: Chassis STM32F407 -->
+<g transform="translate(32,366)">
+  <rect width="600" height="122" rx="14" fill="url(#card)" stroke="#34d399" stroke-opacity=".72" stroke-width="1.6"/>
+  <rect width="600" height="4" rx="2" fill="#34d399" filter="url(#glow)"/>
+  <text x="18" y="25" class="m tg" fill="#34d399">NODE 04 · CHASSIS CONTROLLER</text>
+  <text x="18" y="49" class="s tt">底盘主控 STM32F407</text>
+  <text x="206" y="48" class="m" font-size="11.5" fill="#6ee7b7">TIM8 200Hz 差速串级闭环</text>
+  <line x1="18" y1="60" x2="582" y2="60" stroke="#1e293b"/>
+  <circle cx="24" cy="79" r="3" fill="#34d399"/><text x="34" y="83" class="s it">TIM1 10kHz PWM 驱动 + TIM3/4 正交编码器</text>
+  <circle cx="24" cy="103" r="3" fill="#34d399"/><text x="34" y="107" class="s it">USART2 WT9011 姿态 (921600bps)</text>
+  <circle cx="328" cy="79" r="3" fill="#34d399"/><text x="338" y="83" class="s it">8 路数字灰度循迹 (PC12 + PD0~6)</text>
+  <circle cx="328" cy="103" r="3" fill="#34d399"/><text x="338" y="107" class="s it">起步/刹车斜坡触发 acc_start / stop</text>
+</g>
+
+<!-- Right Summary -->
+<g transform="translate(652,366)">
+  <rect width="276" height="122" rx="14" fill="#0f172a" fill-opacity=".88" stroke="#475569" stroke-opacity=".7" stroke-width="1.2"/>
+  <text x="16" y="25" class="m tg" fill="#94a3b8">SYSTEM HIGHLIGHTS</text>
+  <line x1="16" y1="35" x2="260" y2="35" stroke="#1e293b"/>
+  <text x="16" y="57" class="s it">Task 3：+136 → -114 px 稳态 40 帧停表</text>
+  <text x="16" y="79" class="s it">Task 4/5：直线加减速 &amp; 闭合跑道绕圈</text>
+  <text x="16" y="101" class="s it">Task 6：KEY3 赛前一键锁存任意设定点</text>
+</g>
+
+<line x1="32" y1="504" x2="928" y2="504" stroke="#334155" stroke-opacity=".55"/>
+<text x="32" y="523" class="m" font-size="11" fill="#64748b">STM32F407 × 2  |  MaixCam2 YOLO11  |  DM4310 CAN2 1Mbps  |  EBM-H63 460800bps</text>
+<text x="928" y="523" text-anchor="end" class="m" font-size="11" fill="#64748b">Keil ARMCC V5.06 · 0 Error 0 Warning</text>
+</svg>

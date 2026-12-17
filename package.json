@@ -1,0 +1,48 @@
+{
+  "name": "koitoyuu-archive",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build && pagefind --site dist",
+    "preview": "astro preview",
+    "test": "node tests/smoke.mjs && node tests/content.mjs && node tests/interaction.mjs && node tests/rows.mjs",
+    "type-check": "astro sync && tsc --noEmit --skipLibCheck",
+    "submit-indexnow-inc": "node scripts/submit-indexnow-incremental.mjs",
+    "new-post": "node scripts/new-post.js"
+  },
+  "dependencies": {
+    "@astrojs/rss": "^4.0.11",
+    "@astrojs/sitemap": "^3.3.1",
+    "@astrojs/svelte": "7.0.12",
+    "@expressive-code/plugin-collapsible-sections": "^0.41.3",
+    "@expressive-code/plugin-line-numbers": "^0.41.3",
+    "@fancyapps/ui": "^6.0.5",
+    "@fontsource/jetbrains-mono": "^5.2.8",
+    "astro": "^5.16.0",
+    "astro-expressive-code": "^0.41.3",
+    "hastscript": "^9.0.1",
+    "katex": "^0.16.22",
+    "mdast-util-to-string": "^4.0.0",
+    "mermaid": "^11.12.0",
+    "pagefind": "^1.5.2",
+    "reading-time": "^1.5.0",
+    "rehype-components": "^0.3.0",
+    "rehype-external-links": "^3.0.0",
+    "rehype-katex": "^7.0.1",
+    "rehype-slug": "^6.0.0",
+    "remark-directive": "^3.0.1",
+    "remark-github-admonitions-to-directives": "^1.0.5",
+    "remark-math": "^6.0.0",
+    "svelte": "^5.28.2",
+    "three": "0.183.2",
+    "typescript": "^5.8.3",
+    "unist-util-visit": "^5.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/three": "~0.183.0",
+    "playwright-core": "^1.56.0"
+  },
+  "packageManager": "pnpm@9.15.9"
+}

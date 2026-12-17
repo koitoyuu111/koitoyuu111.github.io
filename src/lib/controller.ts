@@ -1,0 +1,306 @@
+import {navigate} from 'astro:transitions/client'
+import type { RecordInfo } from './library'
+import type { mountStage } from './stage'
+
+let stage:ReturnType<typeof mountStage>|undefined
+let cleanup:AbortController
+const phone=matchMedia('(max-width:767px),(orientation:portrait)')
+const el=(id:string)=>document.getElementById(id)!
+const send=(type:string)=>window.dispatchEvent(new CustomEvent('rhine:'+type))
+const pad=(n:number)=>String(n).padStart(2,'0')
+let ctx:AudioContext|undefined
+// A very short filtered noise impulse, emitted only when the switch is on.
+function click(){
+ if(localStorage.getItem('rhine-fx')!=='1'||!window.AudioContext)return
+ ctx??=new AudioContext()
+ const buffer=ctx.createBuffer(1,Math.floor(ctx.sampleRate*.055),ctx.sampleRate)
+ const data=buffer.getChannelData(0)
+ for(let i=0;i<data.length;i++)data[i]=(Math.random()-.5)*.26*Math.exp(-i/data.length*7)
+ const node=ctx.createBufferSource();node.buffer=buffer;node.connect(ctx.destination);node.start()
+}
+window.addEventListener('rhine:click',click)
+function init(){
+ cleanup?.abort();cleanup=new AbortController()
+ const {signal}=cleanup
+ const on=(id:string,fn:()=>void)=>el(id)?.addEventListener('click',fn,{signal})
+ const body=document.body,view=body.dataset.view!,host=el('stage')
+ const all:RecordInfo[]=JSON.parse(el('data').dataset.items!)
+ const channels:{name:string;ids:string[]}[]=JSON.parse(el('data').dataset.channels!)
+ const rack=view==='rack',detail=view==='detail',axis=view==='axis'
+ const category=new URLSearchParams(location.search).get('collection')
+ const racks=[{name:'全部档案',id:'all',items:all},...channels.map((c,i)=>({
+   name:c.name,id:String(i),items:all.filter(r=>c.ids.includes(r.slug))
+ })).filter(r=>r.items.length)]
+ let row=rack?Math.max(0,racks.findIndex(r=>r.id===category)):0
+ let pool=racks[row].items
+ const wrap=(i:number,length=pool.length)=>(i%length+length)%length
+ const remembered=()=>sessionStorage.getItem('rhine-rack-'+racks[row].id)
+ const locate=(slug:string|null)=>Math.max(0,pool.findIndex(r=>r.slug===slug))
+ let index=locate(body.dataset.slug||remembered()||sessionStorage.getItem('rhine-selection'))
+ let lane=0
+ const rowControls=Array.from(document.querySelectorAll<HTMLButtonElement>('[data-rack-row]'))
+ const ui=document.querySelector<HTMLElement>('.rack-ui')
+ const marker=document.querySelector<HTMLElement>('.disc-marker')
+ const lastRow=sessionStorage.getItem('rhine-active-row')
+ const backRow=detail?racks.find(r=>r.id===lastRow&&r.items.some(item=>item.slug===body.dataset.slug)):null
+ const backHref=backRow&&backRow.id!=='all'?'/?collection='+backRow.id:'/'
+ if(detail){
+   document.querySelector<HTMLAnchorElement>('.strip a')!.href=backHref
+   if(backRow)sessionStorage.setItem('rhine-rack-'+backRow.id,body.dataset.slug!)
+ }
+ let hoverTimer=0,hoverFrame=0,hoverSlot:number|undefined,blockedUntil=0
+ function resetHover(ms=0){
+   if(ms)blockedUntil=performance.now()+ms
+   cancelAnimationFrame(hoverFrame);hoverFrame=0
+   clearTimeout(hoverTimer);hoverSlot=undefined
+   delete host.dataset.hit
+   if(marker)marker.hidden=true
+   stage?.mark(null)
+ }
+ signal.addEventListener('abort',()=>resetHover(),{once:true})
+ if(detail){sessionStorage.setItem('rhine_boot_seen','1')}
+ const isGlass=()=>document.documentElement.dataset.theme==='glass'
+ function sync(){el('skin').querySelector('span')!.textContent=isGlass()?'实体纸壳':'孤星玻璃'}
+ function theme(){
+   resetHover(510)
+   const skin=isGlass()?'paper':'glass'
+   document.documentElement.dataset.theme=skin
+   localStorage.setItem('rhine-theme',skin);sync();stage?.theme()
+   window.dispatchEvent(new CustomEvent('rhine:theme',{detail:skin}))
+ }
+ sync()
+ on('skin',theme);on('drawer-open',()=>send('drawer'));on('search-open',()=>send('search'))
+ const rows=[...document.querySelectorAll<HTMLAnchorElement>('[data-item]')]
+ const lanes=[...document.querySelectorAll<HTMLAnchorElement>('[data-axis]')]
+ const reader=document.querySelector<HTMLElement>('.reader')
+ function progress(){
+   if(!reader)return
+   const max=reader.scrollHeight-reader.clientHeight
+   const ratio=max>0?Math.min(1,Math.max(0,reader.scrollTop/max)):0
+   el('progress').style.width=ratio*100+'%';el('percent').textContent=Math.round(ratio*100)+'%'
+ }
+ function wide(){
+   if(!reader||phone.matches)return
+   const line=reader.getBoundingClientRect().top+70
+   const anchor=[...reader.querySelectorAll('article h2,article h3,article p,article pre')].find(node=>node.getBoundingClientRect().bottom>line)
+   const y=anchor?.getBoundingClientRect().top||0
+   const full=body.classList.toggle('wide')
+   stage?.sleep(full)
+   el('wide-btn').textContent=full?'检视光盘 [F]':'全宽阅读 [F]'
+   if(anchor)reader.scrollTop+=anchor.getBoundingClientRect().top-y
+   progress()
+ }
+ function animate(step:number,vertical=false){
+   if(!ui)return
+   ui.style.setProperty('--file-x',vertical?'0px':Math.sign(step)*14+'px')
+   ui.style.setProperty('--file-y',vertical?Math.sign(step)*14+'px':'0px')
+   ui.classList.remove('swap','row-swap')
+   void ui.offsetWidth
+   ui.classList.add('swap')
+   if(vertical)ui.classList.add('row-swap')
+ }
+ function changeRow(delta:number){
+   if(!rack||!delta||racks.length<2)return
+   resetHover(560)
+   row=wrap(row+delta,racks.length)
+   pool=racks[row].items
+   index=locate(remembered())
+   const url=new URL(location.href)
+   if(row)url.searchParams.set('collection',racks[row].id)
+   else url.searchParams.delete('collection')
+   history.replaceState(history.state,'',url)
+   select()
+   stage?.changeRow(pool,index,Math.sign(delta))
+   animate(delta,true)
+   if(phone.matches)rows[all.indexOf(pool[index])].scrollIntoView({block:'nearest'})
+   click()
+ }
+ function select(step=0,hover=false){
+   if(axis){
+     lane=wrap(lane+step,lanes.length)
+     lanes.forEach((link,i)=>link.classList.toggle('active',i===lane))
+   }else if(rack){
+     if(step&&!hover){
+       if(pool.length===1)return
+       resetHover(380)
+     }
+     index=wrap(index+step)
+     const r=pool[index]
+     sessionStorage.setItem('rhine-selection',r.slug)
+     sessionStorage.setItem('rhine-rack-'+racks[row].id,r.slug)
+     sessionStorage.setItem('rhine-active-row',racks[row].id)
+     if(!step){
+       el('row-number').textContent=pad(row+1)
+       el('row-name').textContent=racks[row].name
+       rowControls.forEach((control,i)=>control.setAttribute('aria-pressed',String(row===i)))
+     }
+     const channel=row?racks[row]:null
+     el('number').textContent=pad(index+1);el('total').textContent=pad(pool.length)
+     el('channel').textContent=(row?'COLLECTIONS':'TECHNICAL ARCHIVE')+'  /  '+(channel?.name||r.sub)+'  ↗'
+     el('record-name').textContent=r.name;el('record-code').textContent=r.code;el('record-tech').textContent=r.tech
+     if(r.slug==='2026-dianti-h'&&!channel)el('channel').textContent='TECHNICAL ARCHIVE  /  2026 电赛 H 题 · 满分省一  ↗'
+     const cover=document.querySelector<HTMLElement>('.backup-art span')
+     if(cover)cover.textContent=r.label
+     const link=el('inspect') as HTMLAnchorElement
+     link.href=r.href; link.children[0].textContent=r.slug==='foc'?'进入学习站':'抽出光盘阅读'
+     rows.forEach((a,i)=>{
+       const position=pool.indexOf(all[i])
+       a.hidden=position===-1
+       if(position!==-1)a.querySelector('small')!.textContent=pad(position+1)
+       a.classList.toggle('active',all[i]===r)
+     })
+     for(const id of ['prev','next'])(el(id) as HTMLButtonElement).disabled=pool.length<2
+     if(phone.matches&&step)rows[all.indexOf(r)].scrollIntoView({block:'nearest'})
+     if(step){
+       animate(step)
+       stage?.select(index,step,hover)
+     }
+   }
+   if(step&&!hover)click()
+ }
+ if(host.classList.contains('no-webgl'))body.classList.add('flat')
+ if(rack||detail||axis){
+   select()
+   if(detail)sessionStorage.setItem('rhine-selection',pool[index].slug)
+   on('row-prev',()=>changeRow(-1));on('row-next',()=>changeRow(1))
+   document.querySelector('.rack-rows')?.addEventListener('click',e=>{
+     if((e as MouseEvent).detail>0)(e.target as HTMLElement).closest('button')?.blur()
+   },{signal})
+   rowControls.forEach((control,i)=>control.addEventListener('click',()=>changeRow(i-row),{signal}))
+   if(reader){
+     const size=new ResizeObserver(progress)
+     size.observe(reader.querySelector('article')!)
+     signal.addEventListener('abort',()=>size.disconnect(),{once:true})
+   }
+   phone.addEventListener('change',()=>{
+     resetHover()
+     body.classList.remove('wide','toc-open')
+     if(detail)el('wide-btn').textContent='全宽阅读 [F]'
+     stage?.sleep(false)
+   },{signal})
+   function updateSpin(){if(detail)el('rotate-disc').textContent=stage?.spinning()?'暂停微旋':'开启微旋'}
+   function ready(){
+     if(signal.aborted)return
+     stage?.activate(view,pool,index);updateSpin()
+   }
+   if(stage)ready()
+   else import('./stage').then(({mountStage})=>{
+     if(signal.aborted)return
+     stage=mountStage(host,all);ready()
+   }).catch(error=>{console.warn('3D disabled',error);body.classList.add('flat');host.classList.add('no-webgl')})
+   on('next',()=>select(1));on('prev',()=>select(-1))
+   on('rotate-disc',()=>{stage?.toggle();updateSpin()})
+   on('reset-disc',()=>stage?.reset())
+   on('pure',()=>{resetHover();const value=body.classList.toggle('pure');el('pure').setAttribute('aria-pressed',String(value));el('pure').blur()})
+   on('wide-btn',wide);on('toc-btn',()=>body.classList.toggle('toc-open'))
+   reader?.addEventListener('scroll',progress,{signal,passive:true})
+   window.addEventListener('resize',progress,{signal})
+   progress()
+   let x=0,y=0,px=0,py=0,moved=false
+   // Pick the stable slot under the mouse once per display frame. A short
+   // dwell avoids loading textures for every spine crossed in a fast sweep.
+   let mx=-1,my=-1
+   function hoverPick(){
+     hoverFrame=0
+     if(!stage||signal.aborted||document.querySelector('dialog[open],#boot:not([hidden])'))return
+     const wait=blockedUntil-performance.now()
+     if(wait>0){
+       clearTimeout(hoverTimer)
+       hoverTimer=window.setTimeout(hoverPick,Math.ceil(wait))
+       return
+     }
+     const hit=stage.pick(mx,my)
+     if(hit===undefined){resetHover();return}
+     host.dataset.hit=''
+     if(hit===hoverSlot)return
+     clearTimeout(hoverTimer)
+     hoverSlot=hit
+     const choose=()=>{
+       if(!marker||signal.aborted||hoverSlot!==hit||host.matches(':active')||
+         document.querySelector('dialog[open]'))return
+       if(hit!==0)select(hit,true)
+       hoverSlot=0
+       marker.querySelector('span')!.textContent=pad(index+1)+'  /  '+pool[index].code
+       stage?.mark(marker)
+     }
+     if(hit===0)choose()
+     else hoverTimer=window.setTimeout(choose,85)
+   }
+   host.addEventListener('pointerleave',()=>{mx=my=-1;resetHover()},{signal})
+   host.onpointerdown=e=>{
+     if(e.button!==0)return
+     resetHover()
+     host.setPointerCapture(e.pointerId);px=x=e.clientX;py=y=e.clientY;moved=false
+   }
+   host.onpointermove=e=>{
+     if(!host.hasPointerCapture(e.pointerId)){
+       if(rack&&e.pointerType==='mouse'&&!phone.matches&&!e.buttons&&!body.classList.contains('pure')&&
+         Math.hypot(e.clientX-mx,e.clientY-my)>=3){
+         mx=e.clientX;my=e.clientY
+         if(!hoverFrame)hoverFrame=requestAnimationFrame(hoverPick)
+       }
+       return
+     }
+     moved ||= Math.hypot(e.clientX-x,e.clientY-y)>6
+     if(detail&&moved)stage?.turn(e.clientX-px,e.clientY-py)
+     px=e.clientX;py=e.clientY
+   }
+   host.onpointercancel=()=>stage?.reset()
+   host.onpointerup=e=>{
+    if(!host.hasPointerCapture(e.pointerId))return
+    if(detail){stage?.reset();return}
+    if(body.classList.contains('pure')){body.classList.remove('pure');return}
+    if(moved){
+      const dx=e.clientX-x,dy=e.clientY-y
+      if(rack&&Math.abs(dy)>Math.abs(dx)&&Math.abs(dy)>35)changeRow(dy<0?1:-1)
+      else if(Math.abs(dx)>35)select(dx<0?1:-1)
+      return
+    }
+    if(!rack)return
+    const hit=stage?.pick(e.clientX,e.clientY)
+    if(hit===0)el('inspect').click()
+    else if(hit!==undefined)select(hit)
+   }
+   let last=0
+   window.addEventListener('wheel',e=>{
+    if(detail||e.ctrlKey||phone.matches||document.querySelector('dialog[open],#boot:not([hidden])'))return
+    const distance=Math.abs(e.deltaY)>Math.abs(e.deltaX)?e.deltaY:e.deltaX
+    if(Math.abs(distance)<2||Date.now()-last<220)return
+    last=Date.now()
+    if(rack&&(e.shiftKey||(e.target as Element).closest('.rack-rows')))changeRow(Math.sign(distance))
+    else select(Math.sign(distance))
+   },{signal,passive:true})
+ }else stage?.sleep(true)
+ if(rack)on('inspect',click)
+ if(axis)for(const [i,link] of lanes.entries()){
+   const highlight=()=>{if(i!==lane)select(i-lane)}
+   link.addEventListener('pointerenter',highlight,{signal})
+   link.addEventListener('focus',highlight,{signal})
+ }
+ document.addEventListener('keydown',e=>{
+   if(document.querySelector('dialog[open],.fancybox__container,.f-html.has-html')||e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement||e.defaultPrevented)return
+   if(document.querySelector('#boot:not([hidden])')){if(['Escape','Enter',' '].includes(e.key)){e.preventDefault();el('skip')?.click()}return}
+   if(e.key==='/'||((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k')){e.preventDefault();send('search');return}
+   if(e.ctrlKey||e.metaKey||e.altKey)return
+   if(e.key==='Escape'){
+    if(body.classList.contains('toc-open'))body.classList.remove('toc-open')
+    else if(body.classList.contains('pure'))body.classList.remove('pure')
+    else if(detail||axis)navigate(backHref)
+   }else if(e.key.toLowerCase()==='f'&&detail)wide()
+   else if(rack&&e.key==='Tab'&&!e.shiftKey&&(document.activeElement===body||body.classList.contains('pure'))){e.preventDefault();resetHover();body.classList.toggle('pure')}
+   else if(rack||axis){
+    if(rack&&(e.key==='ArrowUp'||e.key==='ArrowDown')){
+      e.preventDefault()
+      if(!e.repeat)changeRow(e.key==='ArrowUp'?-1:1)
+      return
+    }
+    if(e.key==='ArrowLeft'||e.key==='ArrowRight'||(axis&&['ArrowUp','ArrowDown'].includes(e.key))){
+      e.preventDefault();select(['ArrowLeft','ArrowUp'].includes(e.key)?-1:1)
+      if(axis&&document.activeElement?.closest('[data-axis]'))lanes[lane].focus()
+    }
+    if(e.key==='Enter'&&!e.repeat&&!((e.target as HTMLElement)?.closest('a,button')))(axis?lanes[lane]:el('inspect')).click()
+   }
+ },{signal})
+}
+document.addEventListener('astro:page-load',init)
+document.addEventListener('astro:before-swap',()=>cleanup?.abort())

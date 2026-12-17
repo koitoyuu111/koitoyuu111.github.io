@@ -1,0 +1,67 @@
+[
+  {
+    "slug": "2026-dianti-h",
+    "title": "2026 电赛 H 题（满分省一）— 移动滚球平衡车",
+    "summary": "车载 25.0 cm 一维直管钢球平衡全栈系统。双 STM32F407 协同（底盘 200Hz 差速串级 + 8 路灰度循迹，球管 1000Hz 事件驱动 PD + DM4310 CAN2 倾角控制），EBM-H63 蓝牙 460800bps 实时下发加/减速惯性前馈偏置，搭配 MaixCam2 YOLO11 灰度检测与板载 Flask:8000 按需无线图传。",
+    "stack": [
+      "STM32F407 双主控",
+      "MaixCam2 YOLO11",
+      "DM4310 CAN2",
+      "惯性前馈 PD",
+      "板载无线图传"
+    ],
+    "repository": ""
+  },
+  {
+    "slug": "2026-mspm0g3507-robot",
+    "title": "MSPM0G3507 双轮差速机器人 (v2.0)",
+    "summary": "基于 TI MSPM0G3507 (Cortex-M0+, 80MHz) 的双轮差速机器人，从 STM32F407 完整移植运控代码。自制 PCB（TwoSunday 板），TB6612 电机驱动 + QEI/外部中断双编码器，200Hz PID 速度环，支持 K230/MaixCam2 视觉模块、WT9011 IMU、8路循迹、OLED 显示、VOFA 调试。",
+    "stack": [
+      "MSPM0G3507",
+      "TB6612",
+      "200Hz PID",
+      "自制PCB",
+      "K230/MaixCam2"
+    ],
+    "repository": "https://github.com/koitoyuu111/MSPM0G3507"
+  },
+  {
+    "slug": "2026-dianti-d",
+    "title": "2026 电赛校赛 D 题 — 云台视觉追踪",
+    "summary": "双 STM32F407 分布式协同系统：云台端以 K230 cv_lite 矩形检测做 1000Hz 本地视觉像素位置环，CAN1 驱动两台 DM4310 伺服并经 150ms 锁靶握手；小车端 200Hz 编码器/WT9011 闭环，结合 8 路数字灰度黑线圆弧与无黑线 R=v/ω 盲走半圆弧协同打靶。",
+    "stack": [
+      "双 STM32F407",
+      "K230 cv_lite",
+      "DM4310 CAN1",
+      "8路灰度",
+      "盲走圆弧"
+    ],
+    "repository": "https://github.com/koitoyuu111/2026_School_Competition_Problem_D"
+  },
+  {
+    "slug": "2025-gks-robot",
+    "title": "2025 广东工科赛排爆小车",
+    "summary": "基于 STM32F407 + ZDT_X42_V2 闭环步进伺服的排爆机器人。K230 视觉模块 AI kmodel 识别三种人质靶子 + 二维码 + 颜色追踪，35+ 状态机全自动任务流程，麦轮运动学 + PID 双环控制，蓝牙与机械臂协同。",
+    "stack": [
+      "STM32F407",
+      "ZDT_X42_V2",
+      "K230 AI",
+      "35+状态机",
+      "麦轮运动学"
+    ],
+    "repository": "https://github.com/koitoyuu111/2025_GKS"
+  },
+  {
+    "slug": "bluetooth-controller",
+    "title": "STM32 蓝牙手柄控制器",
+    "summary": "基于 STM32F103 自制的蓝牙无线手柄，双摇杆（4路 ADC DMA）+ 9 键输入。1000Hz 定时中断中完成键值扫描，低通滤波 + 死区处理 + 线性映射。自定义 0xFF 0xFE 帧协议，支持 PID 无线调参。",
+    "stack": [
+      "STM32F103",
+      "ADC+DMA",
+      "蓝牙通信",
+      "自定义协议",
+      "1000Hz中断"
+    ],
+    "repository": "https://github.com/koitoyuu111/STM32_Game-controller"
+  }
+]
