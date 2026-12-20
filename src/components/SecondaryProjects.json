@@ -2,7 +2,7 @@
   {
     "slug": "2026-foc-4310-bldc",
     "title": "24V 4310 FOC 无刷电机全栈驱动系统（App 3.0.0 + Bootloader R2 + FluxScope 3.0）",
-    "summary": "基于 STSPIN32G4（STM32G431VB 170MHz + 三相半桥栅驱）自制 2 层硬件 v4.0、有感/无感 FOC 固件与 Rust+Tauri v2 桌面测控上位机 FluxScope 3.0 全栈闭环：20kHz 电流环 / 4kHz 速度环 / 1kHz 位置环、21 位 MT6835 无中断 SPI DMA、1024 点齿槽前馈、精确指数离散 SMO+PLL、40 项掉电安全双页调参、USB OTA 防砖升级与 16 个 AI MCP 工具。",
+    "summary": "STSPIN32G4 四层驱动板，双 ADC 同步采样与 MT6835 磁编码器反馈。App 3.0.0 运行 20 kHz 电流环、4 kHz 速度环与 1 kHz 位置环，支持 SMO 无感切换。Bootloader R2 提供启动诊断，FluxScope 可对比 40 项参数快照并保存故障前后的 12 路记录。",
     "stack": [
       "STSPIN32G4",
       "20kHz FOC",
@@ -10,7 +10,7 @@
       "无感 SMO+PLL",
       "USB OTA",
       "Rust + Tauri v2",
-      "自制 2 层 PCB"
+      "自制 4 层 PCB"
     ],
     "repository": "https://github.com/koitoyuu111/koitoyuu_FOC_BLDC"
   },
