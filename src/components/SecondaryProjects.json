@@ -2,15 +2,16 @@
   {
     "slug": "2026-dianti-h",
     "title": "2026 电赛 H 题（满分省一）— 移动滚球平衡车",
-    "summary": "车载 25.0 cm 一维直管钢球平衡全栈系统。双 STM32F407 协同（底盘 200Hz 差速串级 + 8 路灰度循迹，球管 1000Hz 事件驱动 PD + DM4310 CAN2 倾角控制），EBM-H63 蓝牙 460800bps 实时下发加/减速惯性前馈偏置，搭配 MaixCam2 YOLO11 灰度检测与板载 Flask:8000 按需无线图传。",
+    "summary": "车载 25.0 cm 一维直管钢球平衡全栈开源系统（软硬件全套）。双 STM32F407 协同（底盘 200Hz 差速串级 + 8 路灰度循迹，球管 1000Hz 事件驱动 PD + DM4310 CAN2 倾角控制），EBM-H63 蓝牙 460800bps 实时下发加/减速惯性前馈偏置，搭配 MaixCam2 YOLO11 灰度检测、板载 Flask:8000 按需无线图传与全套自制 2 层嘉立创 EDA 硬件工程。",
     "stack": [
       "STM32F407 双主控",
       "MaixCam2 YOLO11",
       "DM4310 CAN2",
       "惯性前馈 PD",
+      "自制 2 层 PCB",
       "板载无线图传"
     ],
-    "repository": ""
+    "repository": "https://github.com/koitoyuu111/2026_H"
   },
   {
     "slug": "2026-mspm0g3507-robot",
