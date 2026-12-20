@@ -1,5 +1,20 @@
 [
   {
+    "slug": "2026-foc-4310-bldc",
+    "title": "24V 4310 FOC 无刷电机全栈驱动系统（App 3.0.0 + Bootloader R2 + FluxScope 3.0）",
+    "summary": "基于 STSPIN32G4（STM32G431VB 170MHz + 三相半桥栅驱）自制 2 层硬件 v4.0、有感/无感 FOC 固件与 Rust+Tauri v2 桌面测控上位机 FluxScope 3.0 全栈闭环：20kHz 电流环 / 4kHz 速度环 / 1kHz 位置环、21 位 MT6835 无中断 SPI DMA、1024 点齿槽前馈、精确指数离散 SMO+PLL、40 项掉电安全双页调参、USB OTA 防砖升级与 16 个 AI MCP 工具。",
+    "stack": [
+      "STSPIN32G4",
+      "20kHz FOC",
+      "MT6835",
+      "无感 SMO+PLL",
+      "USB OTA",
+      "Rust + Tauri v2",
+      "自制 2 层 PCB"
+    ],
+    "repository": "https://github.com/koitoyuu111/koitoyuu_FOC_BLDC"
+  },
+  {
     "slug": "2026-dianti-h",
     "title": "2026 电赛 H 题（满分省一）— 移动滚球平衡车",
     "summary": "车载 25.0 cm 一维直管钢球平衡全栈开源系统（软硬件全套）。双 STM32F407 协同（底盘 200Hz 差速串级 + 8 路灰度循迹，球管 1000Hz 事件驱动 PD + DM4310 CAN2 倾角控制），EBM-H63 蓝牙 460800bps 实时下发加/减速惯性前馈偏置，搭配 MaixCam2 YOLO11 灰度检测、板载 Flask:8000 按需无线图传与全套自制 2 层嘉立创 EDA 硬件工程。",
