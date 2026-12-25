@@ -5858,10 +5858,10 @@ K_t = 1.5 p ψ_f</code></pre>
   <div class="ci-map"><span class="ci-label">本节地图</span> <a href="#ch14-1">14.1 系统总览与 24V 4310 硬件规格</a> <a href="#ch14-2">14.2 硬件与 PCB 踩坑复盘</a> <a href="#ch14-3">14.3 采样、标定、有感闭环与齿槽补偿</a> <a href="#ch14-4">14.4 I/F 强拖 → SMO 无感闭环切换</a> <a href="#ch14-5">14.5 实测验收数据与标准上机流程</a></div>
   <p class="ci-howto"><strong>读法</strong>：动手画板前必读 14.2，首次上电调有感环路必对照 14.3，调试无感 I/F→SMO 切环必看 14.4 与 14.5 实测判据。</p>
 </div>
-  <p class="lead">前面 13 章讲的是「理论上 FOC 应该怎样工作」，本章全部来自 <strong>koitoyuu 24V 4310 FOC 控制器</strong>（STSPIN32G4 + 4310 电机 + MT6835 + USB OTA + FluxScope 上位机）历时两个月的真机画板、焊接、录波与闭环调试复盘。每一条结论背后都有实测 CSV 波形和返工代价，适合在真正动手画板或上电调电机前逐条对照避坑。</p>
+  <p class="lead">前面 13 章讲的是「理论上 FOC 应该怎样工作」，本章全部来自 <strong>koitoyuu 24V 4310 FOC 控制器</strong>（STSPIN32G4 + 4310 电机 + MT6835 + USB OTA + Koitoyuu Scope 上位机）历时两个月的真机画板、焊接、录波与闭环调试复盘。每一条结论背后都有实测 CSV 波形和返工代价，适合在真正动手画板或上电调电机前逐条对照避坑。</p>
 
   <h2 id="ch14-1">14.1 系统总览与 24V 4310 硬件规格</h2>
-  <p>整个工程是一个面向 24V / 4310 云台与关节电机的<strong>有感 + 无感双模 FOC 控制器</strong>，固件在 Keil MDK-ARM（ARMCC V5.06 <code>-O3</code>）下 App 与 Bootloader 均实现 0 Error / 0 Warning，配套自研 Tauri 上位机 <strong>FluxScope</strong> 与 USB CDC 虚拟串口 OTA 升级。</p>
+  <p>整个工程是一个面向 24V / 4310 云台与关节电机的<strong>有感 + 无感双模 FOC 控制器</strong>，固件在 Keil MDK-ARM（ARMCC V5.06 <code>-O3</code>）下 App 与 Bootloader 均实现 0 Error / 0 Warning，通过 USB CDC 升级固件。配套的 <a href="https://github.com/koitoyuu111/koitoyuu_FOC_BLDC/tree/main/Koitoyuu-Scope"><strong>Koitoyuu Scope</strong> 上位机</a> 已开源。没有板子也可以跟着<a href="/posts/2026-foc-4310-bldc/">调试实录第 05 节</a>，回放示例 CSV，比较速度给定与反馈。</p>
 
   <table class="sv-table">
     <thead>

@@ -1,8 +1,8 @@
 [
   {
     "slug": "2026-foc-4310-bldc",
-    "title": "24V 4310 FOC 无刷电机全栈驱动系统（App 3.0.0 + Bootloader R2 + FluxScope 3.0）",
-    "summary": "STSPIN32G4 四层驱动板，双 ADC 同步采样与 MT6835 磁编码器反馈。App 3.0.0 运行 20 kHz 电流环、4 kHz 速度环与 1 kHz 位置环，支持 SMO 无感切换。Bootloader R2 提供启动诊断，FluxScope 可对比 40 项参数快照并保存故障前后的 12 路记录。",
+    "title": "24V 4310 FOC 驱动板与 Koitoyuu Scope 上位机",
+    "summary": "从 STSPIN32G4 四层板、MT6835 编码器到 20 kHz 电流环，配套 App 3.0.0 与 Bootloader R2。开源上位机 Koitoyuu Scope 支持 8 组示波、参数对比和工程共享。没有电机也能用示例 CSV 回放速度阶跃。",
     "stack": [
       "STSPIN32G4",
       "20kHz FOC",
