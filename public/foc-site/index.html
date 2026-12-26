@@ -5861,7 +5861,8 @@ K_t = 1.5 p ψ_f</code></pre>
   <p class="lead">前面 13 章讲的是「理论上 FOC 应该怎样工作」，本章全部来自 <strong>koitoyuu 24V 4310 FOC 控制器</strong>（STSPIN32G4 + 4310 电机 + MT6835 + USB OTA + Koitoyuu Scope 上位机）历时两个月的真机画板、焊接、录波与闭环调试复盘。每一条结论背后都有实测 CSV 波形和返工代价，适合在真正动手画板或上电调电机前逐条对照避坑。</p>
 
   <h2 id="ch14-1">14.1 系统总览与 24V 4310 硬件规格</h2>
-  <p>整个工程是一个面向 24V / 4310 云台与关节电机的<strong>有感 + 无感双模 FOC 控制器</strong>，固件在 Keil MDK-ARM（ARMCC V5.06 <code>-O3</code>）下 App 与 Bootloader 均实现 0 Error / 0 Warning，通过 USB CDC 升级固件。配套的 <a href="https://github.com/koitoyuu111/koitoyuu_FOC_BLDC/tree/main/Koitoyuu-Scope"><strong>Koitoyuu Scope</strong> 上位机</a> 已开源。没有板子也可以跟着<a href="/posts/2026-foc-4310-bldc/">调试实录第 05 节</a>，回放示例 CSV，比较速度给定与反馈。</p>
+  <p>整个工程是一个面向 24V / 4310 云台与关节电机的<strong>有感 + 无感双模 FOC 控制器</strong>，固件在 Keil MDK-ARM（ARMCC V5.06 <code>-O3</code>）下 App 与 Bootloader 均实现 0 Error / 0 Warning，通过 USB CDC 升级固件。配套的 <a href="https://github.com/koitoyuu111/koitoyuu_FOC_BLDC/tree/main/Koitoyuu-Scope"><strong>Koitoyuu Scope 3.1.0</strong> 上位机</a> 已开源。没有板子也可以跟着<a href="/posts/2026-foc-4310-bldc/">调试实录第 05 节</a>，回放示例 CSV，比较速度给定与反馈。</p>
+  <p>本章保留早期台架记录。当前 App 3.1.0 的电机参数和节拍见下表。上位机新增组 8 参数辨识，45 项快照中有 29 项可调。旧版低速增益只保留兼容位置。</p>
 
   <table class="sv-table">
     <thead>
@@ -5869,10 +5870,10 @@ K_t = 1.5 p ψ_f</code></pre>
     </thead>
     <tbody>
       <tr><td>主控与驱动</td><td>STSPIN32G4（内置 STM32G431VB 170 MHz，128 KB Flash / 32 KB SRAM + 三相半桥栅驱 + Buck/LDO）</td><td>外部 HSE 8 MHz → 170 MHz；USB 独立走 HSI48；I2C3（地址 <code>0x47</code>）上电解锁配置 <code>VCC = 12 V</code> 并清锁存故障</td></tr>
-      <tr><td>被控电机（4310）</td><td>24N28P，$p=14$，$R_s=5.35\,\Omega$，$L_s=5.32\,\text{mH}$，$\psi_f=10.33\,\text{mWb}$</td><td>额定 1.0 A / 堵转 1.83 A；24 V 母线空载转速天花板约 900 rpm（$13.86\,\text{V} \div 0.01514\,\text{V/rpm}$）</td></tr>
+      <tr><td>被控电机（4310）</td><td>24N28P，$p=14$，$R_s=5.23\,\Omega$，$L_s=2.08\,\text{mH}$，$\psi_f=10.33\,\text{mWb}$</td><td>额定 1.0 A / 堵转 1.83 A；24 V 母线空载转速天花板约 900 rpm（$13.86\,\text{V} \div 0.01514\,\text{V/rpm}$）</td></tr>
       <tr><td>电流采样链</td><td>INA240A1（20 V/V）+ 50 mΩ 相线采样 → <strong>1.0 V/A</strong>，偏置 1.65 V，量程 ±1.65 A（0.81 mA/LSB）</td><td>双 ADC 同步注入（16× 硬件过采样右移 4 位）；直采 A/B 两相，C 相用 $I_c = -(I_a + I_b)$ 重构</td></tr>
       <tr><td>编码器</td><td>MT6835（21 位绝对式，2,097,152 码/圈），SPI1 Mode 3 @ 10.625 MHz</td><td><code>DMA1_Ch3/Ch4</code> 无中断流水线（6 字节仅 4.5 µs）+ 角度野值门限（3500 码）+ 6 点最小二乘测速与 4 rpm/拍加速度限幅</td></tr>
-      <tr><td>PWM 与控制节拍</td><td>TIM1 中央对齐 1，<code>ARR=4249</code>，<code>DTG=40 (~471 ns)</code>，20 kHz 载波</td><td><code>CCR4 = ARR - 3</code> 落在三角波顶 V0 窗口中点触发 ADC；电流环 <strong>20 kHz</strong> / 速度环 <strong>4 kHz</strong> / 位置环 <strong>1 kHz</strong> / USB VOFA <strong>5 kHz</strong></td></tr>
+      <tr><td>PWM 与控制节拍</td><td>TIM1 中央对齐 1，<code>ARR=4249</code>，<code>DTG=40 (~471 ns)</code>，20 kHz 载波</td><td><code>CCR4 = ARR - 3</code> 落在三角波顶 V0 窗口中点触发 ADC；电流环 <strong>20 kHz</strong> / 速度环 <strong>10 kHz</strong> / 位置环 <strong>1 kHz</strong> / USB VOFA <strong>5 kHz</strong></td></tr>
       <tr><td>Flash 与 USB OTA</td><td>Bootloader 24 KB（<code>0x08000000</code>）+ App 88 KB（<code>0x08006000</code>）+ OTA 参数页 2 KB + 校准页 2 KB</td><td>1 KB 分块 CRC16 + 整片回读 CRC32；启动前校验不通过自动拦停在 Bootloader 防变砖，跳转前主动拉低 <code>USB->BCDR</code> DPPU 触发重枚举</td></tr>
     </tbody>
   </table>

@@ -2,7 +2,7 @@ import {getCollection} from 'astro:content'
 
 const specs:Record<string,string[]> = {
  '2026-dianti-h':['RL-2026-H','orbit','#27323a','电赛 H 题','移动滚球平衡车','2026 全国大学生电子设计竞赛','STM32F407  /  MaixCam2  /  DM4310'],
- '2026-foc-4310-bldc':['RL-2026-FOC','foc','#4c366b','4310 FOC 驱动','24V 4310 FOC 驱动系统','STSPIN32G4 · Koitoyuu Scope 3.0','STSPIN32G4  /  MT6835  /  SMO  /  Rust'],
+ '2026-foc-4310-bldc':['RL-2026-FOC','foc','#4c366b','4310 FOC 驱动','24V 4310 FOC 驱动系统','STSPIN32G4 · Koitoyuu Scope 3.1','STSPIN32G4  /  MT6835  /  SMO  /  Rust'],
  '2026-mspm0g3507-robot':['RL-2026-M0','pcb','#85352b','MSPM0G3507','双轮差速机器人','TI 平台移植与自制 PCB','MSPM0G3507  /  TwoSunday  /  PID'],
  '2026-dianti-d':['RL-2026-D','reticle','#354971','电赛 D 题','云台视觉追踪','2026 电赛校赛 · 圆弧协同控制','STM32F407  /  K230  /  CAN'],
  '2025-gks-robot':['RL-2025-GKS','hex','#795a2c','广东工科赛','排爆机器人系统','2025 广东工科赛','STM32F407  /  K230  /  AI 视觉'],

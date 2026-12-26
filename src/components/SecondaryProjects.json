@@ -2,7 +2,7 @@
   {
     "slug": "2026-foc-4310-bldc",
     "title": "24V 4310 FOC 驱动板与 Koitoyuu Scope 上位机",
-    "summary": "从 STSPIN32G4 四层板、MT6835 编码器到 20 kHz 电流环，配套 App 3.0.0 与 Bootloader R2。开源上位机 Koitoyuu Scope 支持 8 组示波、参数对比和工程共享。没有电机也能用示例 CSV 回放速度阶跃。",
+    "summary": "从 STSPIN32G4 四层板、MT6835 编码器到 20 kHz 电流环，配套 App 3.1.0 与 Bootloader R2。开源上位机 Koitoyuu Scope 支持 9 组示波、参数辨识、参数对比和工程共享。没有电机也能用示例 CSV 回放速度阶跃。",
     "stack": [
       "STSPIN32G4",
       "20kHz FOC",
