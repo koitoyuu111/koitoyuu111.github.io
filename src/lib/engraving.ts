@@ -1,30 +1,18 @@
 import * as T from 'three'
-import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import type {Part} from './carrier'
 
-// Spring tabs in the bore stay with the case as the disc spins.
-export function discRetainer(body:Part,glass:boolean){
- const x=glass?.051:.002
- function segment(radius:number,h:number,z:number,tag:number,start=0,arc=Math.PI*2){
-   const cylinder=new T.CylinderGeometry(radius*.93,radius,h,arc<1?4:48,1,false,start,arc)
-     .rotateX(Math.PI/2).translate(x,0,z)
-   const base=body.tag.length
-   body.p.push(...cylinder.attributes.position.array)
-   body.n.push(...cylinder.attributes.normal.array)
-   for(let i=0;i<cylinder.attributes.position.count;i++)body.tag.push(tag)
-   for(const idx of cylinder.index!.array)body.idx.push(base+idx)
-   cylinder.dispose()
+// Mount the fasteners and the Sculta hinge pack in the opaque draw.
+export function fittings(body:Part,hinge:T.BufferGeometry,glass:boolean,lightweight=false){
+ const base=body.tag.length
+ const p=hinge.getAttribute('position'),n=hinge.getAttribute('normal'),finish=hinge.getAttribute('finish')
+ for(let i=0;i<p.count;i++){
+   const x=p.getX(i),z=p.getZ(i)
+   body.p.push(x+(!glass&&x<-.515&&x>-.574&&z>-.043?-.059:0),p.getY(i),z)
+   body.n.push(n.getX(i),n.getY(i),n.getZ(i))
+   body.tag.push(finish.getX(i))
  }
- segment(.026,.054,.009,14)
- for(let i=0;i<10;i++)segment(.027,.009,.039,14,i*Math.PI/5,.49)
- segment(.017,.008,.040,8)
-}
-
-// The transparent lid is a single convex shell. The hinge and fittings
-// remain in the opaque draw so the etchings pass in front of them.
-export function glassLid(body:Part){
- const lid=new RoundedBoxGeometry(1.351,1,.093,4,.012)
- lid.setAttribute('layerId',new T.Float32BufferAttribute(new Float32Array(lid.attributes.position.count),1))
+ for(const id of hinge.index!.array)body.idx.push(base+id)
+ if(!glass||lightweight)return
  function add(source:T.BufferGeometry,tag:number){
    const geo=source.index?source.toNonIndexed():source
    const offset=body.tag.length
@@ -39,12 +27,6 @@ export function glassLid(body:Part){
  for(const x of [-.538,.631])for(const y of [-.453,.453]){
    add(new T.TorusGeometry(.016,.0028,6,32).translate(x,y,.042),14)
  }
- // Split hinge with a slight recess at each end.
- for(const side of [-1,1]){
-   add(new T.CylinderGeometry(.011,.011,.145,18).translate(-.559,side*.344,.032),14)
-   for(const cap of [-1,1])add(new T.CylinderGeometry(.012,.012,.011,18).translate(-.559,side*.344+cap*.068,.032),15)
- }
- return lid
 }
 
 // Printed onto the clear front, so the registration marks and the disc
@@ -78,6 +60,7 @@ export function glassEtching(){
  g.font='bold 19px monospace'
  g.fillText('POLYCARBONATE',1358,1139)
  g.fillText('PC   /   01',1358,1164)
+ g.font='bold 16px monospace';g.fillText('NO.  01   /   4310',1359,1190)
  g.save()
  g.translate(78,340);g.rotate(Math.PI/2)
  g.font='bold 28px monospace';g.fillText('K O I T O Y U U   /   L A B',0,0)

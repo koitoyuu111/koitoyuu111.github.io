@@ -1,3 +1,4 @@
+import {studioShader} from './studio'
 import * as T from 'three'
 
 // Revolve the bore, pressing, print and outer lip together. The ink stays
@@ -7,10 +8,10 @@ export function makeDiscPlate():T.BufferGeometry {
   // Normalized radius and axial depth. Leave clearance under both lids.
   const profile=[
     [.065,-.008], [.065,-.0018], [.070,-.0003],
-    [.080,-.0003], [.084,-.0013], [.126,-.0013],
+    [.080,-.0003], [.084,-.0013], [.108,-.0013], [.111,-.0005], [.126,-.0013],
     [.132,.0008], [.139,.0008], [.147,0],
     [.975,0], [.979,-.0006], [.991,-.0006],
-    [1,-.0025], [1,-.0068], [.994,-.008]
+    [1,-.0025], [1,-.0068], [.994,-.008], [.065,-.008]
   ]
   const points:number[]=[], normals:number[]=[], uv:number[]=[], indices:number[]=[]
   // Separate vertices at machined corners keep highlights narrow at grazing
@@ -56,18 +57,20 @@ export const discVertex = `
 `
 
 export const discFragment = `
+  ${studioShader}
   varying vec2 st;
   varying vec3 axisVS,normalVS,radialVS;
   uniform sampler2D imageMap;
   uniform float hasFace;
-  uniform float clarity;
+  uniform float clarity,inspect;
+  uniform vec3 keyLight;
   void main(){
     vec2 p=st*2.-1.;
     float radius=length(p);
     float aa=max(.0001,fwidth(radius)*.68);
     vec3 spoke=normalize(radialVS);
     vec3 n=normalize(normalVS);
-    vec3 key=normalize(vec3(-.55,.76,.54));
+    vec3 key=normalize(vec3(-.55+.68*keyLight.y*(keyLight.x-.21),.76,.54));
     vec3 halfVec=normalize(key+vec3(0.,0.,1.));
     vec3 tangent=cross(axisVS,spoke);
     // The reflection fans stay in camera space while the print spins.
@@ -100,6 +103,9 @@ export const discFragment = `
     c+=hasFace*(.05+.09*spectrum)*(1.-smoothstep(.001,.016,abs(radius-.964)));
     vec3 metal=mix(low,high,clamp(.14+shine+.32*bevel,0.,1.));
     metal+=.17*spectrum*fan+.041*tracks;
+    vec3 reflection=softbox(reflect(vec3(0.,0.,-1.),n),1.3+abs(phase)*3.);
+    metal+=reflection*(.14+.41*bevel);
+    c+=reflection*(.018+.056*fan)*guard;
     metal*=.70+.30*hasFace;
     c=mix(c,metal,smoothstep(.976-aa,.976+aa,radius));
     c*=1.-.33*smoothstep(.993,1.,radius);
@@ -109,11 +115,37 @@ export const discFragment = `
     float ridge=1.-smoothstep(.002,.006+aa,abs(radius-.136));
     float socket=1.-smoothstep(.065,.072,radius);
     vec3 hub=mix(low,high,clamp(.09+.67*shine+.31*bevel+.21*ridge,0.,1.));
+    hub+=reflection*(.08+.31*bevel+.21*ridge);
     hub*=1.-.39*groove-.32*socket;
     hub+=vec3(.14)*(1.-smoothstep(.0,.002+aa,abs(radius-.074)));
     c=mix(c,hub,1.-smoothstep(.147-aa,.147+aa,radius));
-    c=mix(c,fog,.42*frost);
-    gl_FragColor=sRGBTransferEOTF(vec4(clamp(c,0.,1.),1.));
+    // The travelling key diffracts against the outer silver recording band.
+    float flare=keyLight.y*(1.-smoothstep(.0,.19,abs(phase+.055)));
+    c+=flare*guard*(.039+.19*spectrum)*smoothstep(.49,.98,radius);
+    // The fine tool marks fade when their projected pitch is subpixel.
+    float groovePhase=radius*1340.;
+    float resolution=1.-smoothstep(.6,3.1,fwidth(groovePhase));
+    float lathe=sin(groovePhase)*resolution;
+    float etched=1.-smoothstep(.0004,.0016+aa,abs(radius-.951));
+    float angle=atan(p.y,p.x);
+    float cuts=smoothstep(.35,.65,cos(angle*120.))*(1.-smoothstep(.009,.016,aa));
+    float laser=etched*(.26+.74*cuts)*(.24+.65*fan);
+    c+=laser*(.12+.38*spectrum)+lathe*(.014+.052*fan);
+    c+=spectrum*.19*exp(-60.*abs(radius-.985))*pow(sky,3.);
+    // The separated pressing can be viewed from behind. Its unprinted
+    // silver face picks up broad diffraction fans instead of mirrored text.
+    if(dot(n,axisVS)<-.995){
+      float lobe=1.-smoothstep(.02,.42,abs(phase));
+      vec3 foil=mix(low,high,.31+.33*sky+.21*lobe+.13*spec);
+      foil+=(.11*lobe+.28*fan)*(spectrum-.24)+.019*tracks;
+      c=mix(hub,foil,smoothstep(.14,.155,radius));
+    }
+    c=mix(c,fog,.42*frost)+vec3(.12,.35,.52)*inspect*(.22+.78*smoothstep(.92,.996,radius));
+    // Alpha-to-coverage leaves the print opaque while the polycarbonate
+    // rim and inner channel transmit the tray behind them on MSAA targets.
+    float substrate=max(groove,smoothstep(.980,.991,radius));
+    float coverage=1.-.38*substrate*(1.-.7*bevel);
+    gl_FragColor=sRGBTransferEOTF(vec4(clamp(c,0.,1.),coverage));
     #include <colorspace_fragment>
   }
 `

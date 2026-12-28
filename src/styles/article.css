@@ -255,3 +255,12 @@
   .article-toc button { display: block; font-size: 26px; padding: 0 8px; }
   .article-toc nav a { padding-block: 10px; }
 }
+
+.record-tabs { box-shadow: 0 4px 14px -9px #101d3952; }
+.record-tabs [aria-current] { background: linear-gradient(to top,color-mix(in srgb,var(--accent) 12%,transparent), transparent); }
+.record-tabs small { color: var(--accent-text); font-family:var(--mono); }
+.record-meta { font-family:var(--mono); letter-spacing:.035em; }
+.record-head h1 { margin-block:.54em .26em; }
+.record-head h1::before { content:""; display:block; margin-block-end:.47em; width:1.42em; height:3px; background:linear-gradient(90deg,var(--accent) 70%,transparent 70% 78%,var(--accent) 78%); }
+.record-prose h2 { text-wrap:balance; }
+.record-prose h2::after { content:""; display:block; margin-top:.34em; width:100%; height:1px; background:linear-gradient(90deg,var(--line),transparent); }

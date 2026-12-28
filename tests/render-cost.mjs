@@ -12,17 +12,18 @@ try{
   // Instrument the browser, keeping instrumentation out of the shipped app.
   await page.addInitScript(()=>{
     sessionStorage.setItem('rhine_boot_seen','1')
-    const stats=window.renderStats={frames:0,draws:0,triangles:0,discMaps:0,shadowDraws:0}
+    const stats=window.renderStats={frames:0,draws:0,triangles:0,discMaps:0,shadowDraws:0,shadows:0,crop:0,instances:0}
     let offscreen=false,shadowDraws=0,shadowTriangles=0
     const proto=WebGL2RenderingContext.prototype
-    for(const name of ['drawElements','drawElementsInstanced','drawArrays','drawArraysInstanced','texImage2D','texSubImage2D','clear']){
+    for(const name of ['drawElements','drawElementsInstanced','drawArrays','drawArraysInstanced','copyTexSubImage2D','texImage2D','texSubImage2D','clear']){
       const original=proto[name]
       proto[name]=function(...args){
         if(this.canvas.closest?.('#stage')){
+          if(name==='copyTexSubImage2D')stats.crop=args[6]*args[7]
           if(name==='clear'){
             offscreen=this.getParameter(this.DRAW_FRAMEBUFFER_BINDING)!==null
             if(!offscreen){
-              stats.frames++
+              stats.frames++;stats.instances=0
               stats.draws=stats.shadowDraws=shadowDraws
               stats.triangles=shadowTriangles
               shadowDraws=shadowTriangles=0
@@ -30,7 +31,8 @@ try{
           }
           if(name.startsWith('draw')){
             const tris=(name.includes('Elements')?args[1]:args[2])*(name.includes('Instanced')?args.at(-1):1)/3
-            if(offscreen){shadowDraws++;shadowTriangles+=tris}
+            if(!offscreen&&name.includes('Instanced'))stats.instances=Math.max(stats.instances,args.at(-1))
+            if(offscreen){stats.shadows++;shadowDraws++;shadowTriangles+=tris}
             else{stats.draws++;stats.triangles+=tris}
           }
           if(name.startsWith('tex')&&args.at(-1)?.width===1024&&args.at(-1).height===1024)stats.discMaps++
@@ -40,7 +42,7 @@ try{
     }
   })
   async function settled(label,limit){
-    await page.waitForTimeout(1150)
+    await page.waitForTimeout(label==='reader'?1850:1350)
     // Drain submissions already queued behind cold shader compilation on
     // SwiftShader. Still require no new draws over the full idle window.
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))))
@@ -58,8 +60,13 @@ try{
   await page.click('#skin')
   const glass=await settled('glass',16)
   assert.ok(glass.frames>paper.frames)
-  assert.equal(paper.shadowDraws,1)
-  assert.equal(glass.shadowDraws,1)
+  assert.ok(paper.shadows>0&&glass.shadows>paper.shadows)
+  assert.ok(glass.crop>0&&glass.crop<1280*800/2,'Full-screen copy on shelf')
+  await page.mouse.move(1200,65)
+  await page.mouse.move(1180,75)
+  const pan=await settled('parallax',16)
+  assert.ok(pan.frames>glass.frames)
+  assert.equal(pan.shadows,glass.shadows,'Pointer parallax invalidated the shadow map')
   assert.ok(paper.triangles<40000&&glass.triangles<60000)
   assert.equal(glass.discMaps,1)
   await page.mouse.move(303,435)
@@ -72,9 +79,19 @@ try{
   await page.click('#inspect')
   await page.waitForSelector('.reader article')
   const idle=await settled('reader',10)
+  const clip={x:55,y:218,width:530,height:340}
+  const closed=await page.screenshot({clip})
+  await page.click('#explode-disc')
+  const open=await settled('exploded',10)
+  assert.equal(open.triangles,idle.triangles)
+  assert.ok(!(await page.screenshot({clip})).equals(closed),'No visible separation')
   await page.click('#rotate-disc')
-  await page.waitForFunction(n=>renderStats.frames>n+1,idle.frames)
+  await page.waitForFunction(n=>renderStats.frames>n+1,open.frames)
   await page.click('#rotate-disc')
   await settled('paused',10)
+  await page.goto(root+'/collections/')
+  await page.waitForSelector('#stage canvas')
+  const axis=await settled('overview',6)
+  assert.ok(axis.instances>450&&axis.instances<700,'Unexpected overview cull')
   assert.deepEqual(errors,[])
 }finally{await browser.close()}

@@ -1,5 +1,8 @@
 import * as T from 'three'
-import {RowMotion,glide,liftAt,rackLamp,rackWave} from './rackMotion'
+import {assemblyPose,pivotX} from './assembly'
+import {assemblyGuide} from './assemblyGuide'
+import {grade} from './preferences'
+import {MotionTrack,RowMotion,glide,liftAt,rackLamp,rackWave} from './rackMotion'
 import {createOptics} from './optics'
 import {spine,disc} from './art'
 import type {RecordInfo} from './library'
@@ -30,8 +33,15 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
  scene.add(grid)
  let pool=all,index=0,offset=0,view='',spin=false,angle=0,dx=0,dy=0,drag=false,zoom=0,high=0
  let theme=+(document.documentElement.dataset.theme==='glass'),wave=-5000,arrival=-5000
- let entered=-5000,fromZoom=0,frame=0,previous=0,w=0,h=0,asleep=false,first=true
+ let entered=-5000,frame=0,previous=0,w=0,h=0,asleep=false,first=true
  let spinTimer=0
+ let guide:ReturnType<typeof assemblyGuide>|undefined,hot=-1,pointerX=-1,pointerY=-1
+ // Play the same mechanical sequence in either direction, including when
+ // the button is pressed before the previous motion finishes.
+ let lockStart=0,relocking=false,lidOpen=true,expanded=false,unlocking=false
+ const door=new MotionTrack(),layers=new MotionTrack(),extraction=new MotionTrack(),transport=new MotionTrack()
+ let targetX=0,targetY=0,pan=0,tilt=0,quality=1
+ const focusGoal=()=>+(view==='detail'||(mobile.matches&&view==='rack'))
  // The physical slot and the selected post are independent. Hover changes
  // the selection in place, whereas the wheel moves the lane under the lamp.
  let slot=0,oldSlot=0,slide=0,selectTime=-5000,slideTime=360
@@ -39,6 +49,7 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
  let lanes=[{items:all,base:0}],laneIndex=0,direction=0
  const laneAt=(n:number)=>lanes[((n%lanes.length)+lanes.length)%lanes.length]
  const labelStrength=(glass:number,distance:number)=>lerp(glass?.105:0,1,1-smooth(Math.abs(distance)))
+ let previewSlot:number|null=null,prelift=0
  let marker:HTMLElement|null=null,hover=0
  const anchor=new T.Vector3(),inv=new T.Matrix4(),localRay=new T.Ray()
  const point=new T.Vector3(),bounds=new T.Box3()
@@ -55,9 +66,15 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
  // Only one sleeve needs a full resolution print. Keep adjacent selections
  // warm without generating the entire blog's artwork on the first frame.
  const prints=new Map<string,[T.Texture,T.Texture]>()
+ let recent:[T.Texture,T.Texture]|undefined
  function art(r:RecordInfo){
    let pair=prints.get(r.slug)
-   if(pair)return pair
+   if(pair){
+     if(pair!==recent){
+       prints.delete(r.slug);prints.set(r.slug,pair)
+     }
+     return recent=pair
+   }
    if(prints.size>=3){
      const oldest=prints.keys().next().value!
      prints.get(oldest)!.forEach(map=>map.dispose())
@@ -65,7 +82,7 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
    }
    pair=[spine(r),disc(r)]
    prints.set(r.slug,pair)
-   return pair
+   return recent=pair
  }
  // A single 2K-wide atlas holds the visible spines even with a large archive.
  const capacity=32
@@ -133,10 +150,46 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
    const glass=!!k
    const focus=optics.makeCase(glass,null,null,true)
    const ledge=optics.makeRack(glass,Array.from({length:6},(_,i)=>slotMatrix(0,i,glass)))
+   focus.userData.install(quality===3?optics.basic:hardware)
    scene.add(focus,ledge)
    return {focus,ledge}
  }
  const details=new Map<number,ReturnType<typeof makeDetail>>()
+ let hardware=optics.basic,loading=false,attempts=0,retryTimer=0
+ function hardwareState(value:string){
+   if(host.dataset.hardware===value)return
+   host.dataset.hardware=value
+   host.dispatchEvent(new Event('hardware'))
+ }
+ function install(){
+   for(const {focus} of details.values())focus.userData.install(quality===3?optics.basic:hardware)
+ }
+ function arrange(){
+   const now=performance.now()
+   const separate=expanded&&host.dataset.hardware!=='loading'
+   const close=separate&&door.value>0?345:0
+   const stack=!separate&&layers.value>0?635:0
+   layers.to(+separate,now+close,Math.max(240,635*Math.sqrt(Math.abs(+separate-layers.value))))
+   door.to(+(lidOpen&&!separate),now+stack,separate?345:590)
+   request()
+ }
+ async function loadDetail(){
+   if(quality===3||hardware.complete){hardwareState('ready');return}
+   if(!focusGoal()||loading||attempts>=2||retryTimer)return
+   loading=true;attempts++
+   hardwareState('loading')
+   try{
+     hardware=await optics.loadDetail()
+     install()
+   }catch(error){console.warn('Using basic cartridge',error)}
+   loading=false
+   if(quality===3||hardware.complete)hardwareState('ready')
+   else if(attempts<2&&focusGoal()){
+     retryTimer=window.setTimeout(()=>{retryTimer=0;loadDetail()},700)
+   }else hardwareState('fallback')
+   if(expanded&&host.dataset.hardware!=='loading')arrange()
+   request()
+ }
  const shadow=optics.makeShadow()
  scene.add(shadow)
  const overview=new Map<number,T.Group>()
@@ -147,7 +200,19 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
  function fit(){
    if(!host.clientWidth||!host.clientHeight)return
    const W=host.clientWidth,H=host.clientHeight
-   const ratio=Math.min(devicePixelRatio,Math.sqrt(2073600/(W*H)),2)
+   const oldQuality=quality
+   quality=grade()||(mobile.matches?2:1)
+   host.dataset.quality=String(quality)
+   const limit=[0,2880000,1764000,921600][quality]
+   const ratio=Math.min(devicePixelRatio,Math.sqrt(limit/(W*H)),quality===3?1:2)
+   if(focusGoal()!==extraction.target)extraction.snap(focusGoal())
+   if(oldQuality!==quality){
+     install()
+     if(!loading){clearTimeout(retryTimer);retryTimer=attempts=0}
+     else if(quality!==3)hardwareState('loading')
+     if(quality===3&&expanded){hardwareState('ready');arrange()}
+   }
+   if(focusGoal())void loadDetail()
    if(renderer.getPixelRatio()!==ratio)renderer.setPixelRatio(ratio)
    if(canvas.width!==Math.floor(W*ratio)||canvas.height!==Math.floor(H*ratio))renderer.setSize(W,H,false)
    w=mobile.matches?Math.max(1.57,W/H*(view==='detail'?1.22:1.48)):Math.max(3.91,1.89*W/H)
@@ -156,37 +221,62 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
    request()
  }
  const observer=new ResizeObserver(fit);observer.observe(host)
+ window.addEventListener('rhine:quality',fit)
+ mobile.addEventListener('change',fit)
  function render(now:number){
    frame=0
    if(asleep||document.hidden||!w)return
-   const dt=Math.min(.14,Math.max(.003,(now-previous)/1000));previous=now
+   // Damping is analytic. Use actual elapsed time so a slow GPU does not
+   // stretch the last few pixels of hover into extra frames at rest.
+   const elapsed=Math.max(0,(now-previous)/1000);previous=now
    const phone=mobile.matches
-   const goal=+(view==='detail'||(phone&&view==='rack')),top=+(view==='axis')
-   const approach=(a:number,b:number,s:number)=>Math.abs(a-b)<.001||reduce.matches?b:lerp(a,b,1-Math.exp(-s*dt))
+   const goal=focusGoal(),top=+(view==='axis')
+   const approach=(a:number,b:number,s:number)=>{
+     const remaining=(a-b)*Math.exp(-s*elapsed)
+     return reduce.matches||Math.abs(remaining)<.001?b:b+remaining
+   }
    const age=reduce.matches?Infinity:Math.max(0,now-entered)
-   zoom=lerp(fromZoom,goal,smooth(age/485))
+   zoom=clamp(extraction.sample(now,reduce.matches))
+   const phase=clamp(layers.sample(now,reduce.matches))
+   const spread=glide(phase/.95)
+   const opening=clamp(door.sample(now,reduce.matches))
+   const pose=assemblyPose(opening,phase)
+   const swing=pose.swing
+   const hasParallax=!reduce.matches&&!phone&&quality!==3
+   const px=hasParallax?targetX:0,py=hasParallax?targetY:0
+   pan=approach(pan,px,12);tilt=approach(tilt,py,12)
+   const latch=unlocking?glide(age/116)*(1-glide((age-630)/237)):0
    high=approach(high,top,6)
    const track=reduce.matches?1:clamp((now-selectTime)/slideTime)
    const cross=travel.update(now,reduce.matches)
    const rowArc=travel.pitch/.116
    const glimpse=Math.sin(track*Math.PI)
    hover=approach(hover,marker?1:0,21)
-   offset=slide*(1-glide(track))
+   prelift=approach(prelift,previewSlot===null?0:1,26)
+   offset=transport.sample(now,reduce.matches)
    if(!drag){dx=approach(dx,0,7);dy=approach(dy,0,7)}
    const t=zoom,u=smooth(high)
    const start=reduce.matches||view!=='rack'||phone?1:clamp((now-arrival)/720)
    const moving=!reduce.matches&&(now-wave)<550
-   const beam=goal&&!phone&&age<700?age/700:cross<1?cross:track<1?track:moving?clamp((now-wave)/550):start
+   const beam=opening>0&&opening<1?opening:phase>0&&phase<1?phase:goal&&!phone&&age<700?age/700:cross<1?cross:track<1?track:moving?clamp((now-wave)/550):start
    optics.keyLight.set(lerp(-.36,1.15,beam),Math.sin(beam*Math.PI),hover)
    const skin=(delay:number)=>moving&&(now-wave)<delay?1-theme:theme
    const raise=(delay:number)=>moving?.051*Math.sin(Math.PI*clamp((now-wave-delay+76)/152)):0
    const roll=(i:number)=>start===1?0:-.17*(1-smooth((start-.014*(i+9))/.55))
    const shelfWidth=lerp(1-.045*rowArc,w/13.9,u)
+   const parallax=(1-u)*(1-t)
    grid.rotation.set(pitch+u*.365+travel.pitch,yaw+u*.269+travel.yaw,0)
+   if(view==='rack'&&!phone){
+     const blur=quality===3?0:(theme?1.55:2.1)+rowArc*1.45+hover*.48+.42*glimpse
+     host.style.setProperty('--rack-focus',blur.toFixed(2)+'px')
+   }
    grid.scale.setScalar(shelfWidth)
    grid.position.set((-w*.309+.675*Math.cos(yaw))*(1-u),
      (.09*h-.5*Math.cos(pitch)+.675*Math.sin(yaw)*Math.sin(pitch))*(1-u)-t*h*2.5,-t*2)
+   // Cull against the stable rig, with a margin for pointer parallax.
    grid.updateMatrix()
+   grid.rotation.x-=.012*tilt*parallax
+   grid.rotation.y+=.017*pan*parallax
    grid.visible=t<.86&&!phone&&u<.62
    for(const bank of overview.values())bank.visible=false
    if(!phone&&u>=.62){
@@ -203,12 +293,15 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
      bank.visible=true;bank.rotation.copy(grid.rotation)
      bank.scale.setScalar(shelfWidth)
      bank.position.set(0,-.32*shelfWidth+raise(205),0)
+     bank.userData.cull(w,h)
    }
    slots.length=0
    if(grid.visible){
      optics.sun.begin()
      getShelf(theme)
      const m=grid.matrix.elements
+     const focalSlot=lerp(oldSlot,slot,glide(track))+offset
+     optics.focusDepth.value=cam.position.z-(m[14]+m[10]*spacing*focalSlot+m[6]*height(focalSlot)+m[2]*travel.shift*1.39)
      for(const [k,{stock,raised}] of shelves){
        stock.begin()
        raised.visible=false
@@ -238,7 +331,7 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
            const sy=m[1]*x+m[5]*y+m[9]*z+m[13]
            if(Math.abs(sy)>h*.5+.78)continue
            const item=items[((labels.base+i)%items.length+items.length)%items.length]
-           const lamp=rackLamp(i,lane,cross)*.86
+           const lamp=rackLamp(i,lane,travel)*.86
            // Hand the detailed carrier over only after the latch closes.
            if(release>0 && prints.has(item.slug)){
              raised.visible=true
@@ -246,27 +339,40 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
              raised.position.set(x,y,z)
              raised.userData.setArtwork(...art(item))
              raised.userData.light(release,lamp+.45*release)
+             raised.userData.unlock(.37*release)
              continue
            }
            const id=tiles.get(item.slug)
            transform.makeScale(1,1,zScale).setPosition(x,y,z)
-           stock.add(transform,((id??0)+.5)/capacity,lamp,id===undefined?0:fade)
+           const facing=k?items[((labels.base+i+1)%items.length+items.length)%items.length]:null
+           stock.add(transform,((id??0)+.5)/capacity,lamp,id===undefined?0:fade,facing?tiles.get(facing.slug)??0:0)
          }
        }
        for(let i=-10;i<capacity-10;i++){
          const delay=(i+10)*13,dist=i+offset
-         if(skin(delay)!==k||(i===slot&&t>0))continue
+         if(skin(delay)!==k)continue
+         const projectedX=m[12]+m[0]*travel.shift*1.39+m[8]*dist*spacing
+         if(i!==slot&&Math.abs(projectedX)>w*.5+.66)continue
+         if(quality!==3&&Math.abs(dist)<15){
+           transform.makeScale(1,1,1).setPosition(travel.shift*1.39,bankLevel(travel.shift,dist)+rackWave(i,0,cross),dist*spacing)
+           stock.seat(transform)
+         }
+         if(i===slot&&t>0)continue
          const selected=i===slot
          const delta=dist-(lerp(oldSlot,slot,change)+offset)
          const growth=cross<1?liftAt(clamp((cross-.48)/.52)):liftAt(track)
          const rising=selected?growth:0
          const falling=!selected&&i===oldSlot&&cross===1?1-smooth(track/.67):0
          const lift=(rising+falling)*(height(dist)+.022*hover)*(1-u)
-         const pass=glimpse*.03*Math.exp(-.62*delta*delta)
+         const neighbor=Math.abs(i-slot)
+         const coupling=neighbor===1?.024:neighbor===2?.009:0
+         const rebound=track<1?Math.sin(11*track)*glimpse*Math.exp(-2*track):0
+         const liftPreview=i===previewSlot?.047*prelift:selected&&slide===0&&oldSlot!==slot?.04*(1-glide(track/.55)):0
+         const pass=liftPreview+glimpse*.042*Math.exp(-.62*delta*delta)+coupling*(hover+.68*glimpse+.86*rebound)*(1-u)
          const ripple=rackWave(i,0,cross)
          const base=bankLevel(travel.shift,dist)
          const y=base+lift+pass+raise(delay)+roll(i)+ripple
-         const light=(1-smooth(Math.abs(delta)/3.4))*(.45+.29*glimpse+.12*hover)+.92*rackLamp(i,0,cross)
+         const light=(1-smooth(Math.abs(delta)/3.4))*(.45+.29*glimpse+.12*hover)+.92*rackLamp(i,0,travel)
          const rowX=travel.shift*1.39
          const z=dist*spacing
          slots.push({pos:i,y,z,depth:zScale*.046})
@@ -277,6 +383,7 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
            const [s,d]=art(at(index))
            raised.userData.setArtwork(s,d)
            raised.userData.light(clamp(rising),light)
+           raised.userData.unlock(latch+(relocking&&age<lockStart+210?.68*(1-glide((age-lockStart)/210)):0)+.28*hover+.52*glimpse)
            if(marker){
              anchor.set(rowX-.675,.5+y,z).applyMatrix4(grid.matrix)
              const x=(anchor.x/w+.5)*host.clientWidth
@@ -287,10 +394,11 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
            }
          }else{
            transform.makeScale(1,1,zScale).setPosition(rowX,y,z)
+           if(neighbor>0&&neighbor<=2&&quality!==3&&k)stock.neighbor(transform)
            const id=tiles.get(at(index+i-slot).slug)!
            const cast=delta>0&&delta<1.7?smooth(1-Math.abs(delta-1)):0
            const repeated=pool.length<4&&Math.abs(i-slot)>pool.length
-           stock.add(transform,(id+.5)/capacity,light-.61*cast,labelStrength(k,travel.shift)*(repeated?.69:1))
+           stock.add(transform,(id+.5)/capacity,light-.61*cast,labelStrength(k,travel.shift)*(repeated?.69:1),k?tiles.get(at(index+i-slot+1).slug)??0:0)
          }
        }
        if(raised.visible){
@@ -314,18 +422,36 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
        ledge.position.set(-w*.25,-h*(.31+1-t)-.5*ledge.scale.y,-2)
      }
      const [s,d]=art(at(index))
-     if(spin&&!drag)angle-=dt*.114
+     if(spin&&!drag&&view==='detail')angle-=Math.min(.14,elapsed)*.114
      rotated.set(0,height(slot)-dip(slot),slot*spacing).applyEuler(grid.rotation).add(grid.position);rotated.y+=t*h*2.5
-     const scale=phone?Math.min(w*.60,h*(view==='detail'?.81:.64)):Math.min(w*.354,h*.527)
+     const closedScale=phone?Math.min(w*.60,h*(view==='detail'?.81:.64)):Math.min(w*.354,h*.527)
+     const openScale=guide?(phone?Math.min(w*.37,h*.48):Math.min(w*.206,h*(host.clientHeight<480?.268:.307))):
+       phone?Math.min(w*.377,h*.58):Math.min(w*.222,h*.365)
+     const hingeScale=phone?Math.min(w*.438,h*.64):Math.min(w*.225,h*.389)
+     const scale=lerp(lerp(closedScale,hingeScale,swing),openScale,spread)
      focus.visible=true;focus.userData.setArtwork(s,d)
-     focus.userData.reveal(smooth((age-170)/530))
-     focus.position.set(lerp(rotated.x,phone?0:-.216*w,t),lerp(rotated.y,phone?(view==='detail'?0:-.087*h):.012*h,t)+Math.sin(Math.PI*Math.pow(t,.72))*.275+raise(140),lerp(rotated.z,1,t))
+     const shadowDepth=focus.userData.separate(pose)
+     focus.userData.unlock(Math.max(latch,pose.latch))
+     focus.userData.reveal(relocking?1:smooth((age-165)/525))
+     // Clear the rack before rotating. Settle the spindle after the lift.
+     const arc=Math.sin(Math.PI*Math.pow(t,.64))
+     const settle=unlocking&&age<770?Math.sin((age-460)*.023)*glide((age-460)/100)*(1-glide((age-570)/200)):0
+     focus.position.set(lerp(rotated.x,phone?w*(.14*swing-(guide?.01:.04)*spread):-(.216-.004*spread-.053*swing)*w,t),
+       lerp(rotated.y,phone?(view==='detail'?0:-.087*h):.012*h,t)+arc*.40+raise(140)+.028*settle,lerp(rotated.z,1,t))
      focus.scale.setScalar(lerp(1,scale,t))
-     const turn=smooth((zoom-.22)/.78)
-     focus.rotation.set(lerp(pitch,.225+dy,turn),lerp(yaw,.277+dx,turn),0)
+     const turn=smooth((zoom-.21)/.79)
+     const easeOut=arc*(2*t-1)
+     focus.rotation.set(lerp(pitch,.225+(phone?.004:.069)*spread+dy-.036*tilt,turn)-.113*easeOut+.018*settle,
+       lerp(yaw,.277+.704*spread-.42*swing+dx+.049*pan,turn)-.095*easeOut,-.055*arc-.035*spread)
+     focus.scale.z*=lerp(depth(!!k),1,turn)
      if((!phone||view==='rack')&&t>.1){
        shadow.visible=true
-       shadow.position.set(focus.position.x+(phone?.019:.046)*scale,focus.position.y-(phone?.026:.064)*scale,-1)
+       shadow.position.copy(focus.position)
+       anchor.set(0,0,shadowDepth).applyEuler(focus.rotation)
+       shadow.position.addScaledVector(anchor,scale)
+       shadow.position.x+=(phone?.019:.046)*scale
+       shadow.position.y-=(phone?.026:.064)*scale
+       shadow.position.z=-1
        shadow.rotation.copy(focus.rotation)
        shadow.scale.copy(focus.scale)
        shadow.material.uniforms.opacity.value=smooth(t)*(k?.52:.20)
@@ -338,10 +464,15 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
        focus.position.x+=w*turn*.16
      }
      focus.getObjectByName('disc')!.rotation.z=angle
+     if(guide&&view==='detail'){
+       focus.position.y+=h*spread*(phone?.086:.045)
+       guide.update(focus,cam,phone,hot,pointerX,pointerY,pivotX(!!k))
+     }else focus.userData.highlight(-1)
    }
+   optics.setLiveGlass(quality===1&&(theme===1||moving))
    renderer.render(scene,cam)
-   if(track<1||cross<1||hover!==Number(!!marker)||(age<700&&goal)||zoom!==goal||high!==top||moving||start!==1||offset!==0||(!drag&&(dx||dy)))request()
-   else if(spin&&t>0&&!drag){
+   if(door.active||prelift!==Number(previewSlot!==null)||layers.active||extraction.active||transport.active||pan!==px||tilt!==py||(relocking&&age<lockStart+210)||(unlocking&&age<770)||track<1||cross<1||hover!==Number(!!marker)||(age<700&&goal)||zoom!==goal||high!==top||moving||start!==1||offset!==0||(!drag&&(dx||dy)))request()
+   else if(spin&&view==='detail'&&t>0&&!drag){
      clearTimeout(spinTimer)
      spinTimer=window.setTimeout(request,40)
    }
@@ -354,10 +485,28 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
    // Preserve the exact hovered slot and the filtered atlas while extracting.
    if(!extracting&&!returning)slot=0
    if(!extracting){pool=items;index=n}
-   view=v;offset=slide=0;dx=dy=0;drag=false;previous=performance.now()
+   previous=entered=performance.now()
+   guide=undefined;hot=pointerX=-1
+   expanded=false;lidOpen=true;relocking=returning;unlocking=extracting&&!mobile.matches
+   const lock=returning&&Math.max(layers.value,door.value)>.001?425:0
+   lockStart=lock+535
+   if(v==='detail'){
+     door.snap(0);door.to(1,previous+(unlocking?625:80),unlocking?1000:725)
+   }else if(returning)door.to(0,previous,400)
+   else door.snap(0)
+   previewSlot=null;prelift=0
+   if(returning)layers.to(0,previous,375)
+   else layers.snap(0)
+   view=v;offset=slide=0;dx=dy=0;drag=false
+   targetX=targetY=0
+   if(v!=='detail')spin=false
+   transport.snap(0)
    oldSlot=slot;travel.reset();selectTime=-5000;marker=null;hover=0
-   if(first){zoom=+(v==='detail'||mobile.matches&&v==='rack');high=+(v==='axis');first=false}
-   entered=previous;fromZoom=zoom
+   if(first){
+     extraction.snap(focusGoal());high=+(v==='axis');first=false
+   }else if(extraction.target!==focusGoal()){
+     extraction.to(focusGoal(),previous+(unlocking?110:lock),focusGoal()?630:550)
+   }
    if(v!=='rack')arrival=-5000
    if(v==='rack'||v==='axis')fillAtlas()
    asleep=v==='rack'&&!!document.querySelector('#boot:not([hidden])')
@@ -388,8 +537,26 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
    asleep=false;arrival=performance.now();request()
  })
  reduce.addEventListener('change',()=>{spin=false;request()})
- canvas.addEventListener('webglcontextrestored',request)
+ canvas.addEventListener('webglcontextrestored',()=>{optics.sun.invalidate();request()})
  return {activate,pick,
+   guide(node:HTMLElement|null){
+     guide=node?assemblyGuide(node):undefined
+     hot=pointerX=-1
+     request()
+   },
+   pointAt(i:number,x=-1,y=-1){
+     if(!guide)return
+     hot=i;pointerX=x;pointerY=y;request()
+   },
+   retry(){
+     if(host.dataset.hardware!=='fallback'||loading)return
+     attempts=0;void loadDetail()
+   },
+   preview(hit:number|null){
+     if(hit===null&&previewSlot===null)return
+     previewSlot=hit===null?null:slot+hit
+     prelift=0;previous=performance.now();request()
+   },
    mark(node:HTMLElement|null){
      if(marker===node)return
      marker=node;previous=performance.now();request()
@@ -407,10 +574,13 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
      }
      slide=Math.max(-8,Math.min(8,slide))
      slideTime=inPlace?315:350+Math.min(185,Math.abs(slide)*30)
+     if(inPlace)transport.snap(0)
+     else transport.to(0,previous,slideTime,slide-transport.value)
      slot=nextSlot;index=n;angle=0;fillAtlas();request()
    },
    changeRow(items:RecordInfo[],n:number,step:number){
      previous=performance.now()
+     transport.snap(0)
      travel.move(step,lanes.length,previous)
      oldSlot=slot
      lanes[laneIndex].base=index-slot
@@ -421,10 +591,24 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
      fillAtlas();request()
    },
    theme(){theme=+(document.documentElement.dataset.theme==='glass');wave=performance.now();request()},
-   sleep(value:boolean){asleep=value;if(!value)request()},
+   sleep(value:boolean){
+     asleep=value
+     if(value){clearTimeout(spinTimer);cancelAnimationFrame(frame);frame=0}
+     else{previous=performance.now();request()}
+   },
+   aim(x:number,y:number){
+     if(reduce.matches||quality===3)return
+     if(!frame)previous=performance.now()
+     targetX=x;targetY=y;request()
+   },
    turn(x:number,y:number){entered=-5000;drag=true;dx+=x*.009;dy+=y*.009;request()},
-   reset(){drag=false;dx=Math.atan2(Math.sin(dx),Math.cos(dx));dy=Math.atan2(Math.sin(dy),Math.cos(dy));request()},
-   toggle(){spin=!spin;request();return spin},
+   reset(){drag=false;previous=performance.now();dx=Math.atan2(Math.sin(dx),Math.cos(dx));dy=Math.atan2(Math.sin(dy),Math.cos(dy));request()},
+   expand(value:boolean,open=lidOpen){
+     if(view!=='detail'||(expanded===value&&open===lidOpen))return
+     lidOpen=open;expanded=value
+     if(host.dataset.hardware!=='loading'||!value)arrange()
+   },
+   spinTo(value:boolean){spin=value;clearTimeout(spinTimer);request()},
    spinning(){return spin}
  }
 }

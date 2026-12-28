@@ -1,3 +1,4 @@
+import {preferences as localStorage,session as sessionStorage} from './preferences'
 import {navigate} from 'astro:transitions/client'
 import type { RecordInfo } from './library'
 import type { mountStage } from './stage'
@@ -58,7 +59,7 @@ function init(){
    clearTimeout(hoverTimer);hoverSlot=undefined
    delete host.dataset.hit
    if(marker)marker.hidden=true
-   stage?.mark(null)
+   stage?.mark(null);stage?.preview(null)
  }
  signal.addEventListener('abort',()=>resetHover(),{once:true})
  if(detail){sessionStorage.setItem('rhine_boot_seen','1')}
@@ -76,8 +77,19 @@ function init(){
  const rows=[...document.querySelectorAll<HTMLAnchorElement>('[data-item]')]
  const lanes=[...document.querySelectorAll<HTMLAnchorElement>('[data-axis]')]
  const reader=document.querySelector<HTMLElement>('.reader')
+ let hiddenDisc=false
+ function syncVisibility(){
+   if(!reader)return
+   body.classList.toggle('diagram-scrolled',phone.matches&&reader.scrollTop>4)
+   const hidden=body.classList.contains('wide')||(phone.matches&&reader.scrollTop>=host.clientHeight)
+   if(hiddenDisc!==hidden){
+     hiddenDisc=hidden;stage?.sleep(hidden)
+     body.classList.toggle('model-hidden',hidden)
+   }
+ }
  function progress(){
    if(!reader)return
+   syncVisibility()
    const max=reader.scrollHeight-reader.clientHeight
    const ratio=max>0?Math.min(1,Math.max(0,reader.scrollTop/max)):0
    el('progress').style.width=ratio*100+'%';el('percent').textContent=Math.round(ratio*100)+'%'
@@ -88,7 +100,7 @@ function init(){
    const anchor=[...reader.querySelectorAll('article h2,article h3,article p,article pre')].find(node=>node.getBoundingClientRect().bottom>line)
    const y=anchor?.getBoundingClientRect().top||0
    const full=body.classList.toggle('wide')
-   stage?.sleep(full)
+   syncVisibility()
    el('wide-btn').textContent=full?'检视光盘 [F]':'全宽阅读 [F]'
    if(anchor)reader.scrollTop+=anchor.getBoundingClientRect().top-y
    progress()
@@ -146,8 +158,9 @@ function init(){
      if(cover)cover.textContent=r.label
      const link=el('inspect') as HTMLAnchorElement
      link.href=r.href; link.children[0].textContent=r.slug==='foc'?'进入学习站':'抽出光盘阅读'
+     const positions=new Map(pool.map((item,i)=>[item,i]))
      rows.forEach((a,i)=>{
-       const position=pool.indexOf(all[i])
+       const position=positions.get(all[i])??-1
        a.hidden=position===-1
        if(position!==-1)a.querySelector('small')!.textContent=pad(position+1)
        a.classList.toggle('active',all[i]===r)
@@ -160,6 +173,13 @@ function init(){
      }
    }
    if(step&&!hover)click()
+ }
+ function pure(value:boolean){
+   resetHover()
+   body.classList.toggle('pure',value)
+   el('pure').setAttribute('aria-pressed',String(value))
+   for(const node of [ui,body.querySelector<HTMLElement>('.mast')])if(node)node.inert=value
+   if(!value)el('pure').focus({preventScroll:true})
  }
  if(host.classList.contains('no-webgl'))body.classList.add('flat')
  if(rack||detail||axis){
@@ -177,26 +197,88 @@ function init(){
    }
    phone.addEventListener('change',()=>{
      resetHover()
+     if(rack&&body.classList.contains('pure'))pure(false)
      body.classList.remove('wide','toc-open')
      if(detail)el('wide-btn').textContent='全宽阅读 [F]'
-     stage?.sleep(false)
+     syncVisibility()
    },{signal})
-   function updateSpin(){if(detail)el('rotate-disc').textContent=stage?.spinning()?'暂停微旋':'开启微旋'}
+   let spin=stage?.spinning()??false,layers=false,lidOpen=true,annotated=false
+   const reduced=matchMedia('(prefers-reduced-motion:reduce)')
+   function updateSpin(){
+     if(!detail)return
+     el('rotate-disc').textContent=spin?'暂停微旋':'开启微旋'
+     el('rotate-disc').setAttribute('aria-pressed',String(spin))
+     stage?.spinTo(spin)
+   }
+   reduced.addEventListener('change',()=>{spin=false;updateSpin()},{signal})
+   function status(){
+     const label=document.querySelector<HTMLElement>('.model-status')
+     if(!label)return
+     const state=host.dataset.hardware
+     label.hidden=state==='ready'||body.classList.contains('flat')
+     if(!label.hidden){
+       el('model-message').textContent=state==='fallback'?'已使用简化零件':layers?'正在准备分层检视…':'正在载入盘盒…'
+       el('retry-model').hidden=state!=='fallback'
+     }
+   }
+   host.addEventListener('hardware',status,{signal})
+   on('retry-model',()=>stage?.retry())
+   window.addEventListener('online',()=>stage?.retry(),{signal})
    function ready(){
      if(signal.aborted)return
      stage?.activate(view,pool,index,racks.map(r=>({
        items:r.items,base:Math.max(0,r.items.findIndex(item=>item.slug===sessionStorage.getItem('rhine-rack-'+r.id)))
-     })),row);updateSpin()
+     })),row)
+     if(detail){
+       updateSpin();stage?.expand(layers,lidOpen);if(annotated)stage?.guide(el('assembly-key'));status()
+       if(hiddenDisc)stage?.sleep(true)
+     }
    }
    if(stage)ready()
    else import('./stage').then(({mountStage})=>{
      if(signal.aborted)return
      stage=mountStage(host,all);ready()
-   }).catch(error=>{console.warn('3D disabled',error);body.classList.add('flat');host.classList.add('no-webgl')})
+   }).catch(error=>{console.warn('3D disabled',error);body.classList.add('flat');host.classList.add('no-webgl');status()})
    on('next',()=>select(1));on('prev',()=>select(-1))
-   on('rotate-disc',()=>{stage?.toggle();updateSpin()})
-   on('reset-disc',()=>stage?.reset())
-   on('pure',()=>{resetHover();const value=body.classList.toggle('pure');el('pure').setAttribute('aria-pressed',String(value));el('pure').blur()})
+   on('rotate-disc',()=>{spin=!spin;updateSpin()})
+   function showGuide(value:boolean){
+     annotated=value
+     body.classList.toggle('annotated',value)
+     const key=el('assembly-key')
+     key.hidden=!value
+     for(const id of ['guide-disc','guide-mobile'])el(id).setAttribute('aria-pressed',String(value))
+     stage?.guide(value?key:null)
+   }
+   function separate(value:boolean){
+     if(!value&&annotated)showGuide(false)
+     layers=value;stage?.expand(value,lidOpen);status()
+     el('hinge-disc').setAttribute('aria-pressed',String(lidOpen&&!layers))
+     el('hinge-disc').textContent=(lidOpen&&!layers?'合上盒盖':'打开盒盖')+' [O]'
+     for(const id of ['explode-disc','explode-mobile']){
+       el(id).setAttribute('aria-pressed',String(value))
+       el(id).textContent=(value?'合拢盘盒':'分层检视')+(id==='explode-disc'?' [E]':'')
+     }
+   }
+   const toggleLayers=()=>{click();separate(!layers)}
+   const toggleGuide=()=>{
+     click();showGuide(!annotated)
+     if(annotated&&!layers)separate(true)
+   }
+   on('guide-disc',toggleGuide);on('guide-mobile',toggleGuide)
+   for(const button of body.querySelectorAll<HTMLElement>('#assembly-key button')){
+     const point=()=>stage?.pointAt(Number(button.dataset.part))
+     const clear=()=>stage?.pointAt(-1)
+     button.addEventListener('pointerenter',point,{signal})
+     button.addEventListener('focus',point,{signal})
+     button.addEventListener('click',point,{signal})
+     button.addEventListener('pointerleave',clear,{signal})
+     button.addEventListener('blur',clear,{signal})
+   }
+   host.addEventListener('pointerleave',()=>stage?.pointAt(-1),{signal})
+   on('explode-disc',toggleLayers);on('explode-mobile',toggleLayers)
+   on('hinge-disc',()=>{click();lidOpen=layers||!lidOpen;separate(false)})
+   on('reset-disc',()=>{stage?.reset();lidOpen=true;separate(false)})
+   on('pure',()=>pure(!body.classList.contains('pure')))
    on('wide-btn',wide);on('toc-btn',()=>body.classList.toggle('toc-open'))
    reader?.addEventListener('scroll',progress,{signal,passive:true})
    window.addEventListener('resize',progress,{signal})
@@ -220,9 +302,11 @@ function init(){
      if(hit===hoverSlot)return
      clearTimeout(hoverTimer)
      hoverSlot=hit
+     stage.preview(hit===0?null:hit)
      const choose=()=>{
        if(!marker||signal.aborted||hoverSlot!==hit||host.matches(':active')||
          document.querySelector('dialog[open]'))return
+       stage?.preview(null)
        if(hit!==0)select(hit,true)
        hoverSlot=0
        marker.querySelector('span')!.textContent=pad(index+1)+'  /  '+pool[index].code
@@ -231,7 +315,7 @@ function init(){
      if(hit===0)choose()
      else hoverTimer=window.setTimeout(choose,85)
    }
-   host.addEventListener('pointerleave',()=>{mx=my=-1;resetHover()},{signal})
+   host.addEventListener('pointerleave',()=>{mx=my=-1;stage?.aim(0,0);resetHover()},{signal})
    host.onpointerdown=e=>{
      if(e.button!==0)return
      resetHover()
@@ -239,6 +323,10 @@ function init(){
    }
    host.onpointermove=e=>{
      if(!host.hasPointerCapture(e.pointerId)){
+       if(e.pointerType==='mouse'&&!phone.matches&&!axis&&!e.buttons){
+         if(annotated)stage?.pointAt(-1,e.clientX,e.clientY)
+         stage?.aim(e.clientX/host.clientWidth*2-1,1-e.clientY/host.clientHeight*2)
+       }
        if(rack&&e.pointerType==='mouse'&&!phone.matches&&!e.buttons&&!body.classList.contains('pure')&&
          Math.hypot(e.clientX-mx,e.clientY-my)>=3){
          mx=e.clientX;my=e.clientY
@@ -250,11 +338,31 @@ function init(){
      if(detail&&moved)stage?.turn(e.clientX-px,e.clientY-py)
      px=e.clientX;py=e.clientY
    }
+   // The transparent reader sits above the mobile canvas. Forward only
+   // horizontal drags in its header, leaving vertical reading gestures native.
+   if(detail&&reader){
+     let touch:number|undefined,startX=0,lastX=0
+     reader.addEventListener('pointerdown',e=>{
+       if(!phone.matches||e.button!==0||!(e.target as Element).classList.contains('mobile-model'))return
+       touch=e.pointerId;lastX=startX=e.clientX
+     },{signal})
+     reader.addEventListener('pointermove',e=>{
+       if(e.pointerId!==touch||Math.abs(e.clientX-startX)<5)return
+       stage?.turn(e.clientX-lastX,0);lastX=e.clientX
+     },{signal})
+     const end=(e:PointerEvent)=>{
+       if(touch!==e.pointerId)return
+       touch=undefined;stage?.reset()
+     }
+     reader.addEventListener('pointerup',end,{signal})
+     reader.addEventListener('pointercancel',end,{signal})
+     reader.addEventListener('pointerleave',end,{signal})
+   }
    host.onpointercancel=()=>stage?.reset()
    host.onpointerup=e=>{
     if(!host.hasPointerCapture(e.pointerId))return
     if(detail){stage?.reset();return}
-    if(body.classList.contains('pure')){body.classList.remove('pure');return}
+    if(body.classList.contains('pure')){pure(false);return}
     if(moved){
       const dx=e.clientX-x,dy=e.clientY-y
       if(rack&&Math.abs(dy)>Math.abs(dx)&&Math.abs(dy)>35)changeRow(dy<0?1:-1)
@@ -289,10 +397,14 @@ function init(){
    if(e.ctrlKey||e.metaKey||e.altKey)return
    if(e.key==='Escape'){
     if(body.classList.contains('toc-open'))body.classList.remove('toc-open')
-    else if(body.classList.contains('pure'))body.classList.remove('pure')
+    else if(body.classList.contains('pure'))pure(false)
     else if(detail||axis)navigate(backHref)
    }else if(e.key.toLowerCase()==='f'&&detail)wide()
-   else if(rack&&e.key==='Tab'&&!e.shiftKey&&(document.activeElement===body||body.classList.contains('pure'))){e.preventDefault();resetHover();body.classList.toggle('pure')}
+   else if(e.key.toLowerCase()==='i'&&detail&&!e.repeat&&!body.classList.contains('wide')&&!body.classList.contains('flat'))el('guide-disc').click()
+   else if(e.key.toLowerCase()==='o'&&detail&&!e.repeat&&!body.classList.contains('wide'))el('hinge-disc').click()
+   else if(e.key.toLowerCase()==='e'&&detail&&!e.repeat&&!body.classList.contains('wide'))el('explode-disc').click()
+   else if(rack&&e.key.toLowerCase()==='p'&&!e.repeat) pure(!body.classList.contains('pure'))
+   else if(rack&&e.key==='Tab'&&body.classList.contains('pure'))pure(false)
    else if(rack||axis){
     if(rack&&(e.key==='ArrowUp'||e.key==='ArrowDown')){
       e.preventDefault()

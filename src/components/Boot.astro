@@ -26,6 +26,15 @@ const contour = "M295 71C295 38 273 15 240 15C206 15 187 41 155 71C123 102 104 1
     </g>
     <text data-auth x="-29" y="8" font-size="22"></text>
     <g data-scan>
+      <g data-scale fill="none" stroke="currentColor" stroke-width="1.5">
+        <path d={Array.from({length:96},(_,i)=>{
+          const t=i*Math.PI/48;
+          const r=i%8?307:294;
+          return "M"+(r*Math.cos(t)).toFixed(2)+" "+(r*Math.sin(t)).toFixed(2)+"L"+(314*Math.cos(t)).toFixed(2)+" "+(314*Math.sin(t)).toFixed(2)
+        }).join("")}/>
+        <path d="M-542 0h190m704 0h190M0 -415v73M0 342v73" stroke-dasharray="2 5"/>
+        <path d="M-334 -5l9 5 -9 5M334 -5l-9 5 9 5" stroke-width="3"/>
+      </g>
       <g data-rings fill="none" stroke="currentColor" stroke-width="2.4">
         <circle pathLength="360"/>
         <circle pathLength="360" stroke="white" stroke-width="4"/>
@@ -158,7 +167,11 @@ const contour = "M295 71C295 38 273 15 240 15C206 15 187 41 155 71C123 102 104 1
     attr(dots[i],"cy",distance*Math.sin(angle));
     attr(dots[i],"r",r);
   }
+  const scaleRing=el("scale");
   function renderScan(f) {
+    const t=smooth(progress(f,487,536));
+    attr(scaleRing,"transform","rotate("+(-30*(1-t))+") scale("+(.75+.25*t)+")");
+    opacity(scaleRing,.43*t*(1-smooth(progress(f,541,564))));
     const v = key => at("scan."+key,f);
     const radius=v("radius"), whiteRadius=v("whiteRadius");
     arc(0,radius,v("outerStart"),v("outerSweep"));

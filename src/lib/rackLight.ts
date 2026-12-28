@@ -17,12 +17,23 @@ export function makeRackLight(capacity:number){
  proxy.frustumCulled=false
  proxy.instanceMatrix.setUsage(T.DynamicDrawUsage)
  scene.add(proxy)
+ // Matrices are in rack space, independent of pointer-induced camera tilt.
+ // Match the stored Float32 values so subpixel noise cannot dirty the map.
+ let dirty=true,lastCount=-1
  return {
+   invalidate(){dirty=true},
    uniforms:{lightSpace:{value:projection},sunMap:{value:depth}},
    begin(){proxy.count=0},
-   add(matrix:T.Matrix4){proxy.setMatrixAt(proxy.count++,matrix)},
+   add(matrix:T.Matrix4){
+     const offset=proxy.count*16
+     if(!dirty)for(const i of [0,5,10,12,13,14]){
+       if(proxy.instanceMatrix.array[offset+i]!==Math.fround(matrix.elements[i])){dirty=true;break}
+     }
+     proxy.setMatrixAt(proxy.count++,matrix)
+   },
    render(renderer:T.WebGLRenderer){
-     if(!proxy.count)return
+     if(!proxy.count||(!dirty&&lastCount===proxy.count))return
+     dirty=false;lastCount=proxy.count
      proxy.instanceMatrix.needsUpdate=true
      const previous=renderer.getRenderTarget()
      renderer.setRenderTarget(target)

@@ -198,19 +198,31 @@ function mount() {
   const tabs = Array.from(article.querySelectorAll<HTMLAnchorElement>(".record-tabs a"));
   const headings = links.map(link => document.getElementById(decodeURIComponent(link.hash.slice(1))));
   const project = article.querySelector<HTMLElement>("#project")!;
-  function highlight() {
-    const edge = reader!.getBoundingClientRect().top;
-    const top = edge + 96;
-    let active = 0;
-    for (let i = 0; i < headings.length; i++) {
-      if (headings[i] && headings[i]!.getBoundingClientRect().top <= top) active = i;
+  let positions:{top:number,index:number}[]=[]
+  let last=-1
+  function measure(){
+    const offset=reader!.scrollTop-reader!.getBoundingClientRect().top
+    positions=headings.flatMap((heading,index)=>heading?[{index,top:heading.getBoundingClientRect().top+offset}]:[])
+      .sort((a,b)=>a.top-b.top)
+    highlight()
+  }
+  function highlight(){
+    const top=reader!.scrollTop+96
+    let low=0,high=positions.length
+    while(low<high){
+      const mid=(low+high)>>>1
+      if(positions[mid].top<=top)low=mid+1
+      else high=mid
     }
+    let active=positions[low-1]?.index??0
     const foot = reader!.scrollHeight - reader!.clientHeight - reader!.scrollTop < 3;
     // Both footer anchors can share the same final scroll position.
     if (foot) {
-      const onProject = location.hash === "#project" && project.getBoundingClientRect().top >= edge;
+      const onProject = location.hash === "#project" && project.getBoundingClientRect().top >= reader!.getBoundingClientRect().top;
       active = links.length - (onProject ? 2 : 1);
     }
+    if(last===active||!links[active])return
+    last=active
     const current = links[active];
     for (const a of links) a.toggleAttribute("data-current", a === current);
     const tab = current.hash === "#project" ? 1 : current.hash === "#license" ? 2 : 0;
@@ -221,8 +233,14 @@ function mount() {
   }
   reader.addEventListener("scroll", highlight, {signal, passive:true});
   window.addEventListener("hashchange", highlight, {signal});
-  highlight();
+  const layout=new ResizeObserver(measure)
+  layout.observe(article)
+  layout.observe(reader)
+  for(const section of article.querySelectorAll<HTMLElement>('.lab-diagram,img,details'))layout.observe(section)
+  window.addEventListener('resize',measure,{signal})
+  measure()
   document.addEventListener("astro:before-swap", () => {
+    layout.disconnect()
     controller.abort();
     Fancybox.unbind(selector);
     modeObserver.disconnect();

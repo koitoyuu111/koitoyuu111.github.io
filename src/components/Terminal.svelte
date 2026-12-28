@@ -1,4 +1,5 @@
 <script lang="ts">
+ import {preferences as localStorage,session as sessionStorage,grade,grades} from '../lib/preferences'
  import { onMount,tick } from 'svelte'
  import { navigate } from 'astro:transitions/client'
  import type {RecordInfo} from '../lib/library'
@@ -6,6 +7,12 @@
  let modal:HTMLDialogElement, input:HTMLInputElement, searching=false, glass=false, fx=false, query='', telemetry='', busy=false
  let matches:{title:string,href:string}[]=[]
  let index:any, serial=0
+ let quality=0
+ function nextQuality(){
+   quality=(quality+1)%grades.length
+   localStorage.setItem('rhine-quality',String(quality))
+   window.dispatchEvent(new Event('rhine:quality'))
+ }
  let playing=false, audioFailed=false
  const music=()=>document.getElementById('ambient') as HTMLAudioElement
  async function sound(){
@@ -49,7 +56,7 @@
    const audio=music(),change=()=>playing=!audio.paused
    change()
    audio.addEventListener('play',change);audio.addEventListener('pause',change)
-   sync();fx=localStorage.getItem('rhine-fx')==='1'
+   sync();quality=grade();fx=localStorage.getItem('rhine-fx')==='1'
    const search=()=>open(true),drawer=()=>open(false)
    window.addEventListener('rhine:search',search)
    window.addEventListener('rhine:drawer',drawer)
@@ -62,7 +69,8 @@
   {#if searching}
    <h2>检索档案</h2>
    <input bind:this={input} bind:value={query} placeholder="输入标题、技术或关键词" aria-label="检索内容" on:input={e=>find(e.currentTarget.value)} on:keydown={e=>{if(e.key==='Enter'&&matches[0])navigate(matches[0].href)}}/>
-   {#each matches as m}<a class="hit" href={m.href}>{m.title}<span>↗</span></a>{:else}<p>没有匹配的档案</p>{/each}
+   <div class="pair search-count"><small aria-live="polite">{query.trim()?'匹配档案':'全部档案'}　{String(matches.length).padStart(2,'0')}</small>{#if matches.length}<small>ENTER ↵ 打开首条</small>{/if}</div>
+   {#each matches as m,i}<a class="hit" href={m.href}><small aria-hidden="true">{String(i+1).padStart(2,'0')}</small><span>{m.title}</span><span>↗</span></a>{:else}<p>暂时没有匹配项。试试芯片型号或更短的关键词。</p>{/each}
   {:else}
    <h2>终端抽屉</h2>
    <a class="profile" href="/posts/about-me/"><img src="/images/avatar.webp" width="48" height="48" alt=""/><div>こいとゆう<br/><small>KOITOYUU &nbsp;/&nbsp; {items.length} RECORDS</small></div></a>
@@ -72,6 +80,7 @@
    <div class="terminal-nav">{#each links as link}<a href={link[0]}>{link[1]} ↗</a>{/each}</div>
    <h3>02 &nbsp; / &nbsp; 终端偏好</h3>
    <button class="hit" on:click={()=>{document.getElementById('skin')?.click();sync()}}>光盘材质<span>{glass?'孤星玻璃':'实体纸壳'} ⇄</span></button>
+   <button class="hit" on:click={nextQuality}>渲染画质<span>{grades[quality]} ⇄</span></button>
    <button class="hit" on:click={sound} aria-pressed={playing}>环境音 · 星茶会<span>{audioFailed?'点击重试':playing?'播放中':'静音中'}</span></button>
    <button class="hit" on:click={()=>{fx=!fx;localStorage.setItem('rhine-fx',fx?'1':'0');if(fx)window.dispatchEvent(new Event('rhine:click'))}}>机械卡槽音效<span>{fx?'已开启':'已关闭'}</span></button>
    <button class="hit" on:click={()=>{sessionStorage.removeItem('rhine_boot_seen');navigate('/')}}>重播开机演出<span>↻</span></button>
@@ -101,4 +110,17 @@
  input{padding:14px;border:none;border-bottom:2px solid var(--accent);background:var(--secondary);color:inherit;font:inherit;width:100%;margin-bottom:10px}
  .license{margin-top:35px;font-size:11px}
  a:hover,button:hover{color:var(--accent-text)}
+ dialog{box-shadow:0 24px 95px #06142652}
+ .terminal-panel{background:linear-gradient(134deg,color-mix(in srgb,var(--accent) 11%,transparent),transparent 280px)}
+ .terminal-panel>.pair:first-child small::before,h3::after{content:"";display:inline-block;width:27px;height:9px;background:repeating-linear-gradient(110deg,var(--accent-text) 0 3px,transparent 3px 5px);margin-right:11px}
+ h3::after{float:right;margin:5px 0 0;opacity:.47;width:43px;height:6px}
+ .hit{transition:padding .2s,background .2s}
+ .hit:is(:hover,:focus-visible){padding-inline:8px;background:var(--secondary);box-shadow:inset 2px 0 var(--accent)}
+ .hit[aria-pressed=true] span,.hit:is(:hover,:focus-visible) small{color:var(--accent-text)}
+ .searching .hit{display:grid;grid-template-columns:26px 1fr auto;line-height:1.6}
+ .search-count{padding:6px 0;border-bottom:1px solid var(--ink)}
+ .profile img{outline:1px solid var(--accent);outline-offset:3px}
+ .profile{gap:18px}
+ input{caret-color:var(--accent-text)}
+ @media(max-width:480px){.terminal-panel{padding:20px 18px}.searching .hit{gap:6px;font-size:13px}}
 </style>

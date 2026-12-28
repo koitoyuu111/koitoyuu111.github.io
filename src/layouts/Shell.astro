@@ -30,7 +30,7 @@ const rowNames=['全部档案',...channels.filter(c=>c.ids.length).map(c=>c.name
   <script is:inline>
    function applyArchiveTheme(h){try{h.dataset.theme=localStorage.getItem('rhine-theme')==='glass'?'glass':'paper'}catch{}}
    applyArchiveTheme(document.documentElement)
-   document.addEventListener('astro:before-swap',e=>applyArchiveTheme(e.newDocument.documentElement))
+   document.addEventListener('astro:before-swap',e=>{e.newDocument.documentElement.dataset.theme=document.documentElement.dataset.theme})
   </script>
  </head>
  <body data-view={view} data-slug={slug||''}>
@@ -73,7 +73,7 @@ const rowNames=['全部档案',...channels.filter(c=>c.ids.length).map(c=>c.name
       <button id="row-next" aria-label="下一排" title="下一排  ↓" aria-keyshortcuts="ArrowDown">↓</button>
     </nav>
     <div class="disc-marker" aria-hidden="true" hidden><i></i><span></span></div>
-    <button id="pure" aria-pressed="false">孤星模式 <kbd>Tab</kbd></button>
+    <button id="pure" aria-pressed="false" aria-keyshortcuts="P">孤星模式 <kbd>P</kbd></button>
     <div class="phone-list">{records.map((r,i)=><a href={r.href} data-item={i}><small>{String(i+1).padStart(2,'0')}</small>{r.name}<span>↗</span></a>)}</div>
     <noscript><a href="/archive/">打开所有技术档案</a></noscript>
   </main>}
@@ -81,8 +81,19 @@ const rowNames=['全部档案',...channels.filter(c=>c.ids.length).map(c=>c.name
   {axis && <main class="axis-list"><h1>专栏俯视 <small>COLLECTIONS</small></h1>{channels.map((c,i)=>
    <a href={i===4?'/gallery/':i===3?'/foc/':'/?collection='+i} data-axis={i}><b>00{i+1}</b><div><small>Ⅰ CL &nbsp;/&nbsp; 00{i+1}</small><strong>{c.name}</strong><small>{c.en}　↗</small></div></a>)}</main>}
   {detail && <>
-    <div class="detail-id"><b>{current.date.replaceAll('-','')}</b><small>{current.code} &nbsp; / &nbsp; DRAG TO INSPECT</small><button id="rotate-disc">开启微旋</button><button id="reset-disc">重置视角 ↗</button></div>
-    <main class="reader" data-pagefind-body><slot/></main>
+    <div class="model-status" role="status" aria-live="polite"><span id="model-message">正在载入盘盒…</span><button id="retry-model" hidden>重新加载 ↻</button></div>
+    <div class="detail-id"><b>{current.date.replaceAll('-','')}</b><small>{current.code} &nbsp; / &nbsp; DRAG TO INSPECT</small><button id="hinge-disc" aria-pressed="true" aria-keyshortcuts="O">合上盒盖 [O]</button><button id="explode-disc" aria-pressed="false" aria-keyshortcuts="E">分层检视 [E]</button><button id="guide-disc" aria-pressed="false" aria-keyshortcuts="I" aria-controls="assembly-key">工程标注 [I]</button><button id="rotate-disc">开启微旋</button><button id="reset-disc">重置视角 ↗</button></div>
+    <aside id="assembly-key" hidden aria-label="分层零件与轴向位移" data-pagefind-ignore>
+      <svg aria-hidden="true"><polyline/><line/>{Array.from({length:5},()=> <><path/><circle r="2.8"/></>)}</svg>
+      {['底板','托盘','夹爪轴心','光盘','透明盖'].map((name,i)=><button type="button" data-part={i}><b>0{i+1}</b>{name}<small/></button>)}
+      <span>ΔZ　/　H 为盒高 · 相对闭合位置</span>
+    </aside>
+    <main class="reader" data-pagefind-body>
+      <div class="mobile-model" aria-hidden="true"></div>
+      <button id="guide-mobile" aria-pressed="false" aria-controls="assembly-key" data-pagefind-ignore>工程标注</button>
+      <button id="explode-mobile" data-pagefind-ignore aria-pressed="false">分层检视</button>
+      <slot/>
+    </main>
     <footer class="strip" data-pagefind-ignore>
      <div id="progress"></div>
      <a href="/">← 返回阵列</a><span class="strip-title">{current.name}</span>

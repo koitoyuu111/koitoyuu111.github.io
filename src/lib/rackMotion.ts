@@ -9,6 +9,46 @@ export function glide(time:number){
 }
 const bell=(d:number)=>Math.exp(-.5*d*d)
 
+// Quintic displacement with a short decaying velocity term. Retarget from
+// the last presented frame, even if a gesture interrupts an earlier move.
+export class MotionTrack {
+ value=0
+ target=0
+ private origin=0
+ private speed=0
+ private carry=0
+ private start=0
+ private duration=0
+ get active(){return this.duration>0}
+ snap(value:number){
+   this.value=this.target=value
+   this.speed=this.duration=0
+ }
+ to(target:number,now:number,duration:number,shift=0){
+   this.origin=this.value+=shift
+   this.target=target
+   this.carry=Math.max(-3,Math.min(3,this.speed*duration))
+   this.start=now
+   this.duration=duration
+ }
+ sample(now:number,reduced:boolean){
+   if(!this.active)return this.value
+   const t=reduced?1:clamp((now-this.start)/this.duration)
+   if(t===1){this.snap(this.target);return this.value}
+   const tail=1-t,d=this.target-this.origin
+   this.value=this.origin+d*glide(t)+this.carry*t*tail**3
+   this.speed=(30*d*t*t*tail*tail+this.carry*tail*tail*(1-4*t))/this.duration
+   return this.value
+ }
+}
+
+// A positive overtravel followed by a much smaller kick on the return.
+// The endpoints and their velocities are fixed, so layers meet flush.
+export function releaseAt(time:number){
+ const t=clamp(time)
+ return glide(t/.84)+.035*bell((t-.805)/.057)*glide(t/.3)*(1-glide((t-.87)/.13))
+}
+
 // Travel in continuous lane units. Reversing a gesture starts from the
 // last presented pose, without snapping the incoming row back to its origin.
 export class RowMotion {
@@ -21,9 +61,14 @@ export class RowMotion {
  private initialSpeed=0
  private initialPitch=0
  private initialYaw=0
+ private lampStart=17
+ lamp=17
+ intensity=0
+ private initialLight=0
 
  reset(){
    this.start=-Infinity
+   this.lamp=17;this.intensity=0
    this.shift=this.velocity=this.pitch=this.yaw=this.from=0
  }
  move(delta:number,period:number,now:number){
@@ -31,6 +76,8 @@ export class RowMotion {
    this.from=this.shift-d
    if(Math.abs(this.from)>period/2)this.from-=Math.sign(this.from)*period
    this.initialSpeed=Math.min(2,Math.max(-2,this.velocity))
+   this.lampStart=this.lamp
+   this.initialLight=this.intensity
    this.initialPitch=this.pitch
    this.initialYaw=this.yaw
    this.start=now
@@ -41,7 +88,9 @@ export class RowMotion {
    const u=clamp(t/.92),tail=1-u
    this.shift=this.from*(1-glide(u))+this.initialSpeed*u*tail**3
    this.velocity=-30*this.from*u*u*tail*tail+this.initialSpeed*tail*tail*(1-4*u)
-   const pull=glide(t/.42)*(1-glide((t-.42)/.58))
+   this.lamp=this.lampStart*(1-glide((t-.09)/.71))
+   this.intensity=(this.initialLight+(1-this.initialLight)*glide(t/.22))*(1-glide((t-.76)/.24))
+   const pull=glide(t/.42)*(1-glide((t-.42)/.58))-.082*bell((t-.84)/.06)*(1-glide((t-.86)/.14))
    this.pitch=this.initialPitch*(1-glide(t/.52))+.116*pull
    this.yaw=this.initialYaw*(1-glide(t/.52))+.068*Math.sign(this.from)*pull
    return t
@@ -60,10 +109,9 @@ export function rackWave(column:number,lane:number,t:number){
  return (crest+rebound*glide((t-.29)/.24))*glide(t/.2)*(1-glide((t-.7)/.3))
 }
 
-export function rackLamp(column:number,lane:number,t:number){
- if(t>=1||t<=0)return 0
- const pos=17*(1-glide((t-.09)/.71))
- return bell((column+lane*5-pos)/2.35)*glide(t/.22)*(1-glide((t-.76)/.24))
+export function rackLamp(column:number,lane:number,travel:RowMotion){
+ if(!travel.intensity)return 0
+ return bell((column+lane*5-travel.lamp)/2.35)*travel.intensity
 }
 
 export function liftAt(t:number){
