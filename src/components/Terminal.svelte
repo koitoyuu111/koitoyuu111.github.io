@@ -35,9 +35,15 @@
    modal.showModal()
    if(search) {input?.focus();find('')}
  }
+ function beam(href='',clear=false){
+   if(!searching||!modal?.open&&!clear)return
+   const hrefs=clear||!query.trim()&&!href?[]:matches.map(m=>m.href)
+   window.dispatchEvent(new CustomEvent('rhine:seek',{detail:{hrefs,target:href||hrefs[0]||''}}))
+ }
  async function find(value:string){
    const term=value.trim(),ticket=++serial
    matches=items.filter(i=>[i.title,i.tech,i.description,...i.tags].join().toLowerCase().includes(term.toLowerCase()))
+   beam()
    if(!term||import.meta.env.DEV)return
    try{
     index??=await import(/* @vite-ignore */ new URL('/pagefind/pagefind.js',location.href).href)
@@ -45,6 +51,7 @@
     const docs=await Promise.all(results.slice(0,16).map((r:any)=>r.data()))
     if(ticket!==serial)return
     for(const d of docs)if(!matches.some(m=>m.href===d.url))matches=[...matches,{title:d.meta.title||d.url,href:d.url}]
+    beam()
    }catch{/* Static metadata search remains available offline. */}
  }
  async function locate(){
@@ -68,14 +75,14 @@
    return ()=>{audio.removeEventListener('play',change);audio.removeEventListener('pause',change);window.removeEventListener('rhine:search',search);window.removeEventListener('rhine:drawer',drawer)}
  })
 </script>
-<dialog class:searching bind:this={modal} aria-label={searching?'检索档案':'终端抽屉'} on:click={e=>{if(e.target===modal)modal.close()}}>
+<dialog on:close={()=>{serial++;beam("",true)}} class:searching bind:this={modal} aria-label={searching?'检索档案':'终端抽屉'} on:click={e=>{if(e.target===modal)modal.close()}}>
  <div class="terminal-panel">
   <div class="pair"><small>KOITOYUU &nbsp; / &nbsp; {searching?'SEARCH':'TERMINAL'}</small><button on:click={()=>modal.close()}>关闭 &nbsp; ESC</button></div>
   {#if searching}
    <h2>检索档案</h2>
    <input bind:this={input} bind:value={query} placeholder="输入标题、技术或关键词" aria-label="检索内容" on:input={e=>find(e.currentTarget.value)} on:keydown={e=>{if(e.key==='Enter'&&matches[0])navigate(matches[0].href)}}/>
    <div class="pair search-count"><small aria-live="polite">{query.trim()?'匹配档案':'全部档案'}　{String(matches.length).padStart(2,'0')}</small>{#if matches.length}<small>ENTER ↵ 打开首条</small>{/if}</div>
-   {#each matches as m,i (m.href)}<a class="hit" style={'--order:'+Math.min(i,9)} href={m.href}><small aria-hidden="true">{String(i+1).padStart(2,'0')}</small><span>{m.title}</span><span>↗</span></a>{:else}<p>暂时没有匹配项。试试芯片型号或更短的关键词。</p>{/each}
+   {#each matches as m,i (m.href)}<a class="hit" on:pointerenter={()=>beam(m.href)} on:focus={()=>beam(m.href)} style={'--order:'+Math.min(i,9)} href={m.href}><small aria-hidden="true">{String(i+1).padStart(2,'0')}</small><span>{m.title}</span><span>↗</span></a>{:else}<p>暂时没有匹配项。试试芯片型号或更短的关键词。</p>{/each}
   {:else}
    <h2>终端抽屉</h2>
    <a class="profile" href="/posts/about-me/"><img src="/images/avatar.webp" width="48" height="48" alt=""/><div>こいとゆう<br/><small>KOITOYUU &nbsp;/&nbsp; {items.length} RECORDS</small></div></a>
@@ -101,6 +108,13 @@
 <style>
  dialog{position:fixed;margin:0 0 0 auto;width:min(430px,100vw);height:100dvh;max-height:100dvh;max-width:100vw;overflow:auto;color:var(--ink);background:var(--panel);border:none;border-left:2px solid var(--ink);padding:0}
  dialog[open]{animation:enter .25s ease-out}
+ @media(min-width:920px){
+   dialog.searching[open]{margin:9vh 4vw auto auto;width:min(48vw,650px);background:color-mix(in srgb,var(--panel) 94%,transparent);backdrop-filter:blur(20px)}
+   dialog.searching::backdrop{backdrop-filter:none;background:linear-gradient(90deg,transparent,#111b2933)}
+ }
+ @media(prefers-reduced-motion:no-preference){dialog.searching[open]{animation:slide-in .34s cubic-bezier(.18,.71,.23,1)}}
+ @media(prefers-reduced-motion:reduce){dialog[open]{animation:none}}
+ @keyframes slide-in{from{opacity:0;clip-path:inset(0 0 97% 95%)}45%{clip-path:inset(0 0 97% 0)}to{clip-path:inset(0)}}
  @keyframes enter{from{opacity:0;transform:translateX(20px)}}
  dialog::backdrop{background:#171e234a;backdrop-filter:blur(4px)}
  dialog.searching{margin:8vh auto auto;height:auto;max-height:84dvh;width:min(92vw,650px);border:0;border-top:3px solid var(--ink)}

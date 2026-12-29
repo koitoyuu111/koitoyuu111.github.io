@@ -45,6 +45,12 @@ function init(){
    document.querySelector<HTMLAnchorElement>('.strip a')!.href=backHref
    if(backRow)sessionStorage.setItem('rhine-rack-'+backRow.id,body.dataset.slug!)
  }
+ if(rack)window.addEventListener('rhine:seek',e=>{
+   const {hrefs,target}=(e as CustomEvent<{hrefs:string[],target:string}>).detail
+   const item=pool.findIndex(r=>r.href===target)
+   if(item>=0&&item!==index)select(item-index)
+   stage?.search(hrefs,item>=0?target:'')
+ },{signal})
  const probe=el('probe')
  let markerTimer=0
  function retract(){
@@ -83,13 +89,14 @@ function init(){
  function syncVisibility(){
    if(!reader)return
    const scroll=phone.matches&&!body.classList.contains('inspecting')?Math.max(0,reader.scrollTop):0
-   const hidden=body.classList.contains('wide')||(phone.matches&&scroll>=host.clientHeight)
+   const hidden=body.classList.contains('unit-active')||body.classList.contains('wide')||(phone.matches&&scroll>=host.clientHeight)
    if(!hidden&&phone.matches)body.style.setProperty('--model-scroll',scroll+'px')
    if(hiddenDisc!==hidden){
      hiddenDisc=hidden;stage?.sleep(hidden)
      body.classList.toggle('model-hidden',hidden)
    }
  }
+ window.addEventListener('rhine:unit',syncVisibility,{signal})
  function progress(){
    if(!reader)return
    syncVisibility()

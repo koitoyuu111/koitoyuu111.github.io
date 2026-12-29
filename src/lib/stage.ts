@@ -1,3 +1,4 @@
+import {shuttle} from './labMesh'
 import * as T from 'three'
 import {assemblyPose,pivotX} from './assembly'
 import {lens} from './lens'
@@ -39,6 +40,16 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
  const shelfCapacity=(2*laneRadius+1)*bankSize
  const optics=createOptics(shelfCapacity),grid=new T.Group()
  scene.add(grid)
+ let rig:Awaited<ReturnType<typeof shuttle>>|undefined,loadingRig=false
+ let hits=new Set<string>(),seeking='',reach=0,carriage=0,grip=0
+ function installRig(){
+   if(rig||loadingRig||mobile.matches||reduce.matches||quality===3)return
+   loadingRig=true
+   shuttle().then(asset=>{
+     rig=asset;scene.add(asset.mesh);request()
+   }).catch(()=>{loadingRig=false})
+ }
+ window.addEventListener('online',()=>{if(view==='rack')installRig()})
  let pool=all,index=0,offset=0,view='',spin=false,angle=0,dx=0,dy=0,drag=false,zoom=0,high=0
  let theme=+(document.documentElement.dataset.theme==='glass'),wave=-5000,arrival=-5000
  let entered=-5000,frame=0,previous=0,w=0,h=0,asleep=false,first=true
@@ -244,6 +255,7 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
    if(auto!==!preference)budget.reset()
    auto=!preference
    quality=preference||(mobile.matches?2:1)
+   if(view==='rack')installRig()
    if(preference===1)post??=lens()
    else if(post){post.dispose();post=undefined}
    host.dataset.quality=String(quality)
@@ -269,6 +281,7 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
  const observer=new ResizeObserver(fit);observer.observe(host)
  window.addEventListener('rhine:quality',fit)
  mobile.addEventListener('change',fit)
+ reduce.addEventListener('change',fit)
  function render(now:number){
    frame=0
    if(asleep||document.hidden||!w)return
@@ -460,7 +473,7 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
          const base=bankLevel(travel.shift,dist)
          const y=unlocking&&selected?carryHeight:base+lift+pass+raise(delay)+roll(i)+ripple
          const calibration=start===1?0:.71*Math.exp(-.5*Math.pow((i+8-start*26)/1.55,2))
-         const light=calibration+(1-smooth(Math.abs(delta)/3.4))*(.45+.29*glimpse+.12*hover)+.92*rackLamp(i,0,travel)
+         const light=(hits.has(at(index+i-slot).href)?.85:0)+calibration+(1-smooth(Math.abs(delta)/3.4))*(.45+.29*glimpse+.12*hover)+.92*rackLamp(i,0,travel)
            +(springs.target===i?.36*probe:0)+.18*lift+.16*idle.led*Number(selected)
          const rowX=travel.shift*1.39
          const z=dist*spacing
@@ -581,6 +594,40 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
        guide.update(focus,cam,phone,hot,pointerX,pointerY,pivotX(!!k),!!bench,bench?.selected)
      }else focus.userData.highlight(-1)
    }
+   // A moving bridge only lowers its gripper once the carriage is aligned.
+   // During handoff follow the actual cassette transform, including its tilt.
+   let tracking=false
+   if(rig){
+     const {mesh,travel:joint}=rig
+     const handoff=(unlocking||relocking)&&t<.36&&(unlocking?age<820:age<lockStart+160)
+     const patrol=idle.scan>=0&&!marker&&!handoff
+     const wanted=!phone&&!reduce.matches&&quality!==3&&u<.01&&
+       (handoff||view==='rack'&&t===0&&(marker||seeking||patrol||start<.96))
+     const aim=patrol?lerp(-1.7,2.4,idle.scan):start<1?lerp(-1.7,0,smooth(start)):slot*spacing
+     const goal=wanted?1:0
+     reach=approach(reach,goal,handoff?27:12)
+     carriage=approach(carriage,aim,handoff?42:15)
+     const clamped=!!(handoff||marker||seeking)&&!!wanted&&!patrol&&cross===1&&(handoff||Math.abs(offset)<.045)&&Math.abs(aim-carriage)<.018
+     grip=approach(grip,clamped?1:0,handoff?35:19)
+     mesh.visible=reach>0&&!phone&&(t===0||handoff)&&u<.12
+     if(mesh.visible){
+       mesh.rotation.copy(grid.rotation)
+       mesh.position.copy(grid.position)
+       const level=1.37+(1-reach)*1.35
+       const top=slots.find(s=>s.pos===slot)
+       const y=(top?.y??carryHeight)+.54
+       const down=lerp(.16,level-y,grip)
+       mesh.translateX(-.29);mesh.translateY(level)
+       joint.set(carriage,down,lerp(.128,.046*depth(!!theme)+.015,grip),grip)
+       if(t>0&&activeFocus&&handoff){
+         activeFocus.updateWorldMatrix(true,false)
+         anchor.set(-.29,.54,0).applyMatrix4(activeFocus.matrixWorld)
+         mesh.rotation.copy(activeFocus.rotation)
+         mesh.position.copy(anchor);mesh.translateY(down+1.7*smooth((t-.14)/.22));mesh.translateZ(-carriage)
+       }
+     }
+     tracking=reach!==goal||mesh.visible&&(carriage!==aim||grip!==Number(clamped))
+   }
    optics.setLiveGlass(quality===1&&(theme===1||moving))
    if(post&&view!=='axis'){
      let plane=optics.focusDepth.value
@@ -591,7 +638,7 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
      }
      post.render(renderer,scene,cam,plane,bench?.selected===-1?0:lerp(1,.46,t)+rowArc*.36,!!theme)
    }else renderer.render(scene,cam)
-   continuous=!!(scanning||(easingOut&&(drift||fill))||thumb!==touchTilt||bench?.active||door.active||springs.active||glow!==lightGoal||!!marker&&dwell>0&&dwell<1120||layers.active||extraction.active||transport.active||pan!==px||tilt!==py||(relocking&&age<lockStart+420)||(unlocking&&age<1600)||track<1||cross<1||hover!==Number(!!marker)||(age<700&&goal)||zoom!==goal||high!==top||moving||start!==1||offset!==0||(!drag&&(dx||dy)))
+   continuous=!!(tracking||scanning||(easingOut&&(drift||fill))||thumb!==touchTilt||bench?.active||door.active||springs.active||glow!==lightGoal||!!marker&&dwell>0&&dwell<1120||layers.active||extraction.active||transport.active||pan!==px||tilt!==py||(relocking&&age<lockStart+420)||(unlocking&&age<1600)||track<1||cross<1||hover!==Number(!!marker)||(age<700&&goal)||zoom!==goal||high!==top||moving||start!==1||offset!==0||(!drag&&(dx||dy)))
    if(continuous)request()
    else if(resting){
      clearTimeout(idleTimer)
@@ -631,6 +678,7 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
    springs.reset();pointing=false;quietSince=previous;clearTimeout(idleTimer)
    if(returning)layers.to(0,previous,375)
    else layers.snap(0)
+   hits.clear();seeking=''
    view=v;offset=slide=0;dx=dy=0;drag=false
    targetX=targetY=0
    if(v!=='detail')spin=false
@@ -672,6 +720,9 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
  reduce.addEventListener('change',()=>{spin=false;request()})
  canvas.addEventListener('webglcontextrestored',()=>{optics.sun.invalidate();request()})
  return {activate,pick,
+   search(hrefs:string[],target:string){
+     hits=new Set(hrefs);seeking=target;request()
+   },
    workshop(progress?: (value:number)=>void){
      bench=progress?new Inspection(host,request):undefined
      reportProgress=progress??(()=>{})

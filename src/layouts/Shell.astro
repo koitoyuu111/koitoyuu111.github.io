@@ -1,5 +1,7 @@
 ---
 import { ClientRouter } from 'astro:transitions'
+import Laboratory from '../components/Laboratory.astro'
+import '../styles/instruments.css'
 import Workbench from '../components/Workbench.astro'
 import Boot from '../components/Boot.astro'
 import Terminal from '../components/Terminal.svelte'
@@ -28,6 +30,7 @@ const rowNames=['全部档案',...channels.filter(c=>c.ids.length).map(c=>c.name
   <link rel="icon" type="image/svg+xml" href="/icon.svg"/>
   <link rel="alternate" type="application/rss+xml" href="/rss.xml" title="koitoyuu"/>
   <link rel="canonical" href={new URL(Astro.url.pathname,Astro.site)}/>
+  <link rel="stylesheet" href="/probe.css"/>
   <ClientRouter/>
   <script is:inline>
    function applyArchiveTheme(h){try{h.dataset.theme=localStorage.getItem('rhine-theme')==='glass'?'glass':'paper'}catch{}}
@@ -39,10 +42,15 @@ const rowNames=['全部档案',...channels.filter(c=>c.ids.length).map(c=>c.name
   <div id="data" hidden data-items={JSON.stringify(records)} data-channels={JSON.stringify(channels)}></div>
   <div id="stage" transition:persist="rhine-stage" transition:animate="none" aria-hidden="true"></div>
   {(rack||detail)&&<div id="probe" aria-hidden="true" hidden>
-    <svg viewBox="-22 -22 44 44"><path d="M-11 0H-3M3 0H11M0-11V-3M0 3V11"/><circle r="1" fill="currentColor"/>
-      <path class="brackets" d="M-15-9V-15H-9M9-15H15V-9M15 9V15H9M-9 15H-15V9"/>
-      <circle class="reticle" r="12"/><path class="eject" d="M-5-15L0-20L5-15"/>
-      <path class="orbit-ring" d="M-14 0A14 6 0 1 1 14 0A14 6 0 1 1 -14 0M10-5L15 0L10 3"/>
+    <svg viewBox="-22 -22 44 44">
+      <g class="tip"><path d="M0 0L17 10L9 11L5 19Z" fill="currentColor" stroke="var(--panel)" stroke-linejoin="round"/>
+      <path d="M3 4L12 9L7 9Z" fill="var(--panel)" stroke="none"/>
+      <path d="M13 15H17V19H13Z" fill="#eba849" stroke="#293440" stroke-width=".7"/></g>
+      <path class="brackets" d="M-6-14H-11V14H-6M6-14H11V14H6"/>
+      <path class="claw" d="M-4-10H-10V10H-4M4-10H10V10H4M-4 0H4"/>
+      <path class="gauge" d="M-14-5V-10H14V-5M-8-10V-6M-3-10V-7M2-10V-6M7-10V-7"/>
+      <path class="lens" d="M-15 0H-4M15 0H4M0-15V-4M0 15V4"/><circle class="lens" r="9"/>
+      <circle class="busy" r="14" stroke-dasharray="16 6"/>
     </svg>
   </div>}
   {(rack||detail)&&<div class="backup-art" aria-hidden="true"><div><span>{current.label}</span><i></i></div></div>}
@@ -120,8 +128,9 @@ const rowNames=['全部档案',...channels.filter(c=>c.ids.length).map(c=>c.name
   </>}
   {(view==='page'||view==='foc') && <main class="aux" data-pagefind-body><slot/></main>}
   <audio transition:persist="ambient" id="ambient" preload="none" loop hidden></audio>
+  {(detail||view==='page'||view==='foc')&&<Laboratory slug={slug||view} detail={detail} foc={view==='foc'}/>}
   <Terminal client:load items={records} />
   {rack && <Boot/>}
-  <script>import '../lib/controller'</script>
+  <script>import '../lib/controller';import '../lib/pointer'</script>
  </body>
 </html>

@@ -1,0 +1,16 @@
+@media (pointer:fine) and (forced-colors:none){
+ :root{--pointer:url('/probe.svg') 2 2}
+ :root[data-theme=glass]{--pointer:url('/probe-glass.svg') 2 2}
+ html,body{cursor:var(--pointer),auto}
+ body #stage:not([data-probe]),body.pure #stage{cursor:var(--pointer),auto}
+ body :is(button:enabled,a,summary,[role=button],label[for],select){cursor:var(--pointer),pointer}
+ body :is(input:not([type=range]),textarea,[contenteditable=true],pre,article p,article li){cursor:text}
+ body :is(button:disabled,[aria-disabled=true]){cursor:not-allowed}
+ body :is(button:enabled,a,summary):hover{cursor:var(--pointer),pointer}
+ body :is(a,button,summary):active{cursor:var(--pointer),pointer}
+ .pointer-lock{position:fixed;pointer-events:none;z-index:999;inset:0 auto auto 0;display:flex;justify-content:space-between;color:var(--ink,#293440);animation:calibrate .14s ease-out both}
+ .pointer-lock::before,.pointer-lock::after{content:"";width:3px;border:1px solid currentColor;border-right:none}
+ .pointer-lock::after{transform:scaleX(-1)}
+ @keyframes calibrate{from{opacity:0;scale:1.12 1}to{opacity:.82;scale:1}}
+}
+@media(prefers-reduced-motion:reduce){.pointer-lock{animation:none}}

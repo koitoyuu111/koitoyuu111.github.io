@@ -1,0 +1,73 @@
+/* Instrument bay. On desktop keep the original reading column scrollable. */
+.unit-open{display:flex;align-items:center;gap:14px;position:absolute;z-index:3;top:var(--mast);left:var(--edge)}
+.unit-open button,.record-links button[data-unit]{font-size:12px;line-height:2;color:var(--ink);border-bottom:1px solid var(--accent-text)}
+.unit-open.standalone{top:calc(var(--mast) / 2 - 14px);left:26vw}
+.unit-open button:hover,.record-links button[data-unit]:hover{color:var(--accent-text)}
+:is(.wide,.inspecting,.annotated,.model-hidden,.flat,.unit-active) .unit-open,
+body:has(.model-status:not([hidden])) .unit-open,
+.unit-active :is(#stage,#probe,.detail-id,.imprint,.model-status,#wide-btn){visibility:hidden!important}
+#instrument{--amber:#eba849;--ice:#b9dfff;color:#e8edf1;position:fixed;padding:0;inset:0;width:min(790px,94vw);height:min(820px,92dvh);max-height:100%;max-width:100%;margin:auto;overflow:hidden;
+ background:#101722;border:1px solid #38485b;box-shadow:0 18px 50px -20px #07111e96;z-index:6}
+#instrument:modal::backdrop{background:#07111ea8;backdrop-filter:blur(12px)}
+#instrument[open]{display:grid;grid-template-rows:auto minmax(100px,1fr) auto}
+#instrument[open]:not(:modal){inset:var(--mast) auto max(58px,11.5vh) var(--edge);width:calc(52.6% - var(--edge));height:auto;margin:0}
+#instrument header,#instrument footer{padding:14px 22px;position:relative}
+#instrument header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #38485b}
+#instrument header>div{display:flex;align-items:center;gap:14px}
+#instrument strong{font-size:16px;font-weight:500}
+#instrument small{display:flex;justify-content:space-between;gap:6px;color:#a5b5c5;font:10px var(--mono);letter-spacing:.075em}
+#instrument #unit-code,#unit-value{color:var(--amber)}
+#instrument header:before{content:'';background:var(--amber);position:absolute;left:0;width:3px;height:22px}
+#instrument button{font-size:12px;padding:6px 10px;border:1px solid #506177;color:inherit}
+#instrument button:enabled:is(:hover,[aria-pressed=true]){color:var(--amber);border-color:currentColor}
+#instrument button:disabled{opacity:.4}
+#instrument footer{border-top:1px solid #38485b}
+#instrument footer div{display:flex;gap:7px;margin-bottom:12px}
+#instrument [data-track]{display:block;width:100%;margin:10px 0;accent-color:var(--amber)}
+#instrument p{font-size:12px;line-height:1.5;margin:8px 0 13px}
+#instrument footer small:first-child{font-size:12px;color:var(--ice)}
+.unit-plot{position:relative;min-height:0;isolation:isolate;overflow:hidden;
+ background:radial-gradient(ellipse at 48% 42%,#44566e,#213246 52%,#111a27)}
+.unit-plot:before,.unit-plot:after{content:"";position:absolute;pointer-events:none;inset:0}
+.unit-plot:before{background:linear-gradient(#b9dfff0d 1px,transparent 1px),linear-gradient(90deg,#b9dfff0d 1px,transparent 1px);background-size:32px 32px;background-position:center;mask-image:radial-gradient(ellipse,transparent 15%,black)}
+.unit-plot:after{inset:10px;background:repeating-linear-gradient(#b9dfff80 0 1px,transparent 1px 12px) left/5px 100% no-repeat,repeating-linear-gradient(#b9dfff80 0 1px,transparent 1px 12px) right/5px 100% no-repeat}
+.unit-plot canvas{display:block;position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:var(--pointer),grab;filter:drop-shadow(3px 11px 9px #050c185e)}
+.unit-plot canvas:active{cursor:grabbing}
+.unit-message,.unit-plot [data-reload]{position:absolute;left:50%;top:45%;translate:-50% -50%;font-size:13px;text-align:center}
+.unit-plot [data-reload]{top:68%}
+.scope{position:absolute;bottom:8px;right:22px;width:min(36%,200px);pointer-events:none;background:#101722cc;border:1px solid #526276}
+.scope svg{display:block;stroke-width:1.3;stroke:#b9dfff;fill:none}
+.scope svg :is(path,circle){stroke:#4c5a6c}
+.scope svg :is(polyline:nth-of-type(2),line){stroke:#eba849}
+.scope svg polyline:nth-of-type(3){stroke:#c85a49}
+@media(max-height:580px),(max-width:920px){
+ #instrument header,#instrument footer{padding:8px 11px}
+ #instrument strong{font-size:13px}
+ #instrument button{padding:5px 7px;font-size:11px}
+ #instrument footer div{margin-bottom:5px}
+ #instrument p{margin:5px 0}
+ #instrument small{font-size:9px}
+}
+@media(max-height:500px){
+ #instrument footer small:last-child span,#instrument #unit-code{display:none}
+ #instrument footer p{margin:3px 0}
+}
+@media(max-width:767px),(orientation:portrait){
+ .unit-open{top:calc(var(--mast) + 4px);left:10px;flex-direction:column;align-items:start;gap:2px;transform:translateY(calc(-1 * var(--model-scroll,0px)));clip-path:inset(var(--model-scroll,0px) 0 0)}
+ .unit-open button{background:rgba(var(--veil),.89);padding-inline:5px;font-size:10px}
+ .unit-open.standalone{top:auto;bottom:8px;left:8px;flex-direction:row}
+ .unit-active .reader{pointer-events:none}
+ #instrument[open]:not(:modal){inset:var(--mast) 2vw 50px;width:96vw}
+}
+@media(prefers-reduced-motion:no-preference){
+ #instrument[open]{animation:instrument-enter .43s cubic-bezier(.17,.76,.24,1)}
+ .record-shell:has(.record-work) .record-row{animation:unit-slide .38s ease-out backwards}
+ .record-shell:has(.record-work) .record-row:nth-child(even){animation-delay:.08s}
+ .record-photos>a{animation:negative-in .6s ease both}
+ .record-photos>a:nth-child(3n+2){animation-delay:.06s}
+ .record-photos>a:nth-child(3n){animation-delay:.12s}
+ body[data-view=foc] #foc-frame{animation:instrument-enter .5s ease-out}
+}
+@keyframes instrument-enter{from{opacity:.2;clip-path:inset(0 98% 0 0)}to{opacity:1;clip-path:inset(0)}}
+@keyframes negative-in{from{filter:grayscale(1) contrast(1.45);clip-path:inset(0 95% 0 0)}to{filter:none;clip-path:inset(0)}}
+@keyframes unit-slide{from{translate:-22px;opacity:.35}}

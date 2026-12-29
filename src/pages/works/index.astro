@@ -3,6 +3,7 @@ import { getCollection } from "astro:content";
 import Secondary from "../../components/Secondary.astro";
 import SecondaryProfile from "../../components/SecondaryProfile.astro";
 import SecondaryFilter from "../../components/SecondaryFilter.astro";
+import {projects as equipment} from '../../lib/units'
 import projects from "../../components/SecondaryProjects.json";
 const articles = await getCollection("posts", p => !p.data.draft);
 const works = projects.flatMap(project => {
@@ -46,6 +47,7 @@ const works = projects.flatMap(project => {
         <time datetime={work.date}>{work.date.slice(0,7)}</time>
         <div class="record-links">
           <a href={`/posts/${work.slug}/`}>阅读复盘 →</a>
+          {equipment[work.slug]&&<button data-unit={equipment[work.slug]}>3D 检视 ↗</button>}
           {work.repository && <a href={work.repository} target="_blank" rel="noopener noreferrer">GitHub ↗</a>}
         </div>
       </div>

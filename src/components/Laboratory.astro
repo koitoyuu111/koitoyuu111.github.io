@@ -1,0 +1,90 @@
+---
+import {projects,units} from '../lib/units'
+const {slug,detail,foc}=Astro.props
+const unit=projects[slug]
+---
+{(detail||foc)&&<div class:list={['unit-open',{standalone:foc}]} data-pagefind-ignore>
+  {unit&&<button data-unit={unit}>◇　{units[unit][0]}</button>}
+  {unit==='motor'&&<button data-unit="pcb">驱动板</button>}
+  {detail&&<button data-unit="reader">光学读取器</button>}
+</div>}
+<dialog id="instrument" aria-labelledby="unit-title" data-pagefind-ignore>
+ <header><div><small id="unit-code"></small><strong id="unit-title"></strong></div>
+   <button data-exit aria-label="关闭设备检视">关闭　×</button></header>
+ <section class="unit-plot">
+   <canvas aria-label="设备交互模型，可拖动旋转或用方向键调整" tabindex="0"></canvas>
+   <div class="scope" hidden><svg viewBox="0 0 190 50"><path d="M0 25H190M162 0V50"/><polyline/><polyline/><polyline/><circle cx="162" cy="25" r="21"/><line x1="162" y1="25"/></svg></div>
+   <div class="unit-message" role="status"></div>
+   <button data-reload hidden>重新载入 ↺</button>
+ </section>
+ <footer>
+   <small><span id="unit-label"></span><span id="unit-value"></span></small>
+   <input type="range" data-track min="0" max="1000" aria-label="阅读进度" hidden/>
+   <p id="unit-help"></p>
+   <div><button data-play>暂停</button><button data-split aria-pressed="false">分解</button>
+   <button data-isolate aria-pressed="false">单独显示</button><button data-reset>复位</button></div>
+   <small>结构示意 · 非实测数据<span>拖动旋转　/　点选部件</span></small>
+ </footer>
+</dialog>
+<script>
+ import {units} from '../lib/units'
+ let abort:AbortController|undefined,opener:HTMLElement|undefined
+ function close(){
+   abort?.abort()
+   abort=undefined
+   document.body.classList.remove('unit-active')
+   document.querySelector<HTMLDialogElement>('#instrument[open]')?.close()
+   window.dispatchEvent(new Event('rhine:unit'))
+   opener?.focus({preventScroll:true})
+   opener=undefined
+ }
+ document.addEventListener('click',async e=>{
+   if(!(e.target instanceof Element))return
+   const dialog=document.querySelector<HTMLDialogElement>('#instrument')
+   if(!dialog)return
+   if(e.target.closest('[data-exit],#wide-btn')&&abort){close();return}
+   const trigger=e.target.closest<HTMLElement>('button[data-unit]')
+   if(!trigger&&!e.target.closest('[data-reload]'))return
+   if(trigger)opener=trigger
+   const id=opener?.dataset.unit
+   if(!id||!units[id])return
+   abort?.abort()
+   abort=new AbortController()
+   const {signal}=abort
+   const [name,code,help]=units[id]
+   const text=(s:string,t:string)=>dialog.querySelector(s)!.textContent=t
+   text('#unit-code',code);text('#unit-title',name);text('#unit-help',help)
+   text('#unit-value','');text('#unit-label','');text('.unit-message','设备校准中…')
+   const retry=dialog.querySelector<HTMLButtonElement>('[data-reload]')!
+   retry.hidden=true
+   dialog.querySelector<HTMLElement>('.scope')!.hidden=true
+   dialog.dataset.instrument=id
+   document.body.classList.add('unit-active')
+   if(!dialog.open){
+     const landscape=matchMedia('(min-width:768px) and (orientation:landscape)')
+     const side=document.body.dataset.view==='detail'&&landscape.matches
+     if(document.body.dataset.view==='detail')landscape.addEventListener('change',close,{signal})
+     if(side)dialog.show()
+     else dialog.showModal()
+   }
+   window.dispatchEvent(new Event('rhine:unit'))
+   dialog.addEventListener('cancel',e=>{e.preventDefault();close()},{signal})
+   dialog.querySelector<HTMLButtonElement>('[data-exit]')!.focus({preventScroll:true})
+   try{
+     const {install}=await import('../lib/instruments')
+     if(signal.aborted)return
+     await install(dialog,id,signal)
+     if(!signal.aborted)text('.unit-message','')
+   }catch{
+     if(signal.aborted)return
+     text('.unit-message','模型未载入，请检查网络或 WebGL 支持。')
+     retry.hidden=false
+   }
+ })
+ document.addEventListener('keydown',e=>{
+   if(abort&&e.key==='Escape'&&!document.querySelector('dialog[open]:not(#instrument)')){
+     e.preventDefault();close()
+   }
+ },true)
+ document.addEventListener('astro:before-swap',()=>{if(abort)close()})
+</script>
