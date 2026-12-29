@@ -1,10 +1,12 @@
 ---
 import { ClientRouter } from 'astro:transitions'
+import Workbench from '../components/Workbench.astro'
 import Boot from '../components/Boot.astro'
 import Terminal from '../components/Terminal.svelte'
 import { library, axes } from '../lib/library'
 import '@fontsource/jetbrains-mono/latin-400.css'
 import '../styles/shell.css'
+import '../styles/kinetics.css'
 interface Props { title:string;view:'rack'|'axis'|'page'|'detail'|'foc';slug?:string; description?:string }
 const {title,view,slug,description}=Astro.props
 const records=await library()
@@ -36,6 +38,13 @@ const rowNames=['全部档案',...channels.filter(c=>c.ids.length).map(c=>c.name
  <body data-view={view} data-slug={slug||''}>
   <div id="data" hidden data-items={JSON.stringify(records)} data-channels={JSON.stringify(channels)}></div>
   <div id="stage" transition:persist="rhine-stage" transition:animate="none" aria-hidden="true"></div>
+  {(rack||detail)&&<div id="probe" aria-hidden="true" hidden>
+    <svg viewBox="-22 -22 44 44"><path d="M-11 0H-3M3 0H11M0-11V-3M0 3V11"/><circle r="1" fill="currentColor"/>
+      <path class="brackets" d="M-15-9V-15H-9M9-15H15V-9M15 9V15H9M-9 15H-15V9"/>
+      <circle class="reticle" r="12"/><path class="eject" d="M-5-15L0-20L5-15"/>
+      <path class="orbit-ring" d="M-14 0A14 6 0 1 1 14 0A14 6 0 1 1 -14 0M10-5L15 0L10 3"/>
+    </svg>
+  </div>}
   {(rack||detail)&&<div class="backup-art" aria-hidden="true"><div><span>{current.label}</span><i></i></div></div>}
   <header class="mast" data-pagefind-ignore>
     <a href="/" class="wordmark" aria-label="koitoyuu 首页">
@@ -53,6 +62,7 @@ const rowNames=['全部档案',...channels.filter(c=>c.ids.length).map(c=>c.name
   </header>
   {rack && <main class="rack-ui">
     <section class="record" aria-live="polite">
+      <div class="file-register desktop" aria-hidden="true"><i></i><b>OPTICAL ARCHIVE</b><span id="register-id"></span></div>
       <a id="channel" href="/collections/">TECHNICAL ARCHIVE &nbsp;/&nbsp; {current.sub} &nbsp;↗</a>
       <h1 id="record-name">{current.name}</h1>
       <div class="rule"><i></i></div>
@@ -72,7 +82,10 @@ const rowNames=['全部档案',...channels.filter(c=>c.ids.length).map(c=>c.name
       </div>
       <button id="row-next" aria-label="下一排" title="下一排  ↓" aria-keyshortcuts="ArrowDown">↓</button>
     </nav>
-    <div class="disc-marker" aria-hidden="true" hidden><i></i><span></span></div>
+    <div class="disc-marker" aria-hidden="true" hidden>
+      <i></i><svg width="50" height="32"><path d="M0 0L25 25H50" pathLength="1"/></svg>
+      <div><span></span><small></small><em></em></div>
+    </div>
     <button id="pure" aria-pressed="false" aria-keyshortcuts="P">孤星模式 <kbd>P</kbd></button>
     <div class="phone-list">{records.map((r,i)=><a href={r.href} data-item={i}><small>{String(i+1).padStart(2,'0')}</small>{r.name}<span>↗</span></a>)}</div>
     <noscript><a href="/archive/">打开所有技术档案</a></noscript>
@@ -82,20 +95,22 @@ const rowNames=['全部档案',...channels.filter(c=>c.ids.length).map(c=>c.name
    <a href={i===4?'/gallery/':i===3?'/foc/':'/?collection='+i} data-axis={i}><b>00{i+1}</b><div><small>Ⅰ CL &nbsp;/&nbsp; 00{i+1}</small><strong>{c.name}</strong><small>{c.en}　↗</small></div></a>)}</main>}
   {detail && <>
     <div class="model-status" role="status" aria-live="polite"><span id="model-message">正在载入盘盒…</span><button id="retry-model" hidden>重新加载 ↻</button></div>
-    <div class="detail-id"><b>{current.date.replaceAll('-','')}</b><small>{current.code} &nbsp; / &nbsp; DRAG TO INSPECT</small><button id="hinge-disc" aria-pressed="true" aria-keyshortcuts="O">合上盒盖 [O]</button><button id="explode-disc" aria-pressed="false" aria-keyshortcuts="E">分层检视 [E]</button><button id="guide-disc" aria-pressed="false" aria-keyshortcuts="I" aria-controls="assembly-key">工程标注 [I]</button><button id="rotate-disc">开启微旋</button><button id="reset-disc">重置视角 ↗</button></div>
+    <div class="detail-id"><b>{current.date.replaceAll('-','')}</b><small>{current.code} &nbsp; / &nbsp; SCAN [S]　/　DISC [B]</small><button id="hinge-disc" aria-pressed="true" aria-keyshortcuts="O">合上盒盖 [O]</button><button id="explode-disc" aria-pressed="false" aria-keyshortcuts="E">分层检视 [E]</button><button id="guide-disc" aria-pressed="false" aria-keyshortcuts="I" aria-controls="assembly-key">工程标注 [I]</button><button id="free-disc" disabled aria-keyshortcuts="V">自由检视 [V]</button><button id="rotate-disc">开启微旋</button><button id="reset-disc">重置视角 ↗</button></div>
+    <Workbench code={current.code}/>
     <aside id="assembly-key" hidden aria-label="分层零件与轴向位移" data-pagefind-ignore>
-      <svg aria-hidden="true"><polyline/><line/>{Array.from({length:5},()=> <><path/><circle r="2.8"/></>)}</svg>
+      <svg aria-hidden="true"><polyline/><line/><g id="local-axes" hidden>{['X','Y','Z'].map(name=><g><line/><text>{name}</text></g>)}</g>{Array.from({length:5},()=> <><path/><circle r="2.8"/></>)}</svg>
       {['底板','托盘','夹爪轴心','光盘','透明盖'].map((name,i)=><button type="button" data-part={i}><b>0{i+1}</b>{name}<small/></button>)}
       <span>ΔZ　/　H 为盒高 · 相对闭合位置</span>
     </aside>
     <main class="reader" data-pagefind-body>
       <div class="mobile-model" aria-hidden="true"></div>
+      <button id="free-mobile" disabled data-pagefind-ignore>自由检视</button>
       <button id="guide-mobile" aria-pressed="false" aria-controls="assembly-key" data-pagefind-ignore>工程标注</button>
       <button id="explode-mobile" data-pagefind-ignore aria-pressed="false">分层检视</button>
       <slot/>
     </main>
     <footer class="strip" data-pagefind-ignore>
-     <div id="progress"></div>
+     <div id="progress"></div><div class="margin-scale" aria-hidden="true"></div>
      <a href="/">← 返回阵列</a><span class="strip-title">{current.name}</span>
      <button id="wide-btn">全宽阅读 [F]</button><button id="toc-btn">目录</button>
      <a href={posts[(pos+posts.length-1)%posts.length].href}>← 上一篇</a>

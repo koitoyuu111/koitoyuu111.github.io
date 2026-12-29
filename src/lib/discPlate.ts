@@ -41,10 +41,11 @@ export function makeDiscPlate():T.BufferGeometry {
 }
 
 export const discVertex = `
-  varying vec2 st;
+  varying vec2 st,centerNDC;
   varying vec3 axisVS,normalVS,radialVS;
   void main(){
     st=uv;
+    centerNDC=(projectionMatrix*modelViewMatrix*vec4(0.,0.,0.,1.)).xy;
     axisVS=normalize(normalMatrix[2]);
     normalVS=normalize(normalMatrix*normal);
     radialVS=mat3(modelViewMatrix)*vec3(position.xy,0.);
@@ -58,28 +59,38 @@ export const discVertex = `
 
 export const discFragment = `
   ${studioShader}
-  varying vec2 st;
+  varying vec2 st,centerNDC;
   varying vec3 axisVS,normalVS,radialVS;
-  uniform sampler2D imageMap;
+  uniform sampler2D imageMap,dataFace;
+  uniform float readHead;
   uniform float hasFace;
-  uniform float clarity,inspect;
+  uniform float clarity,inspect,ghost;
   uniform vec3 keyLight;
+  uniform vec4 probeLight,instrument;
   void main(){
     vec2 p=st*2.-1.;
     float radius=length(p);
     float aa=max(.0001,fwidth(radius)*.68);
     vec3 spoke=normalize(radialVS);
     vec3 n=normalize(normalVS);
-    vec3 key=normalize(vec3(-.55+.68*keyLight.y*(keyLight.x-.21),.76,.54));
+    vec2 pointerRay=(probeLight.xy-centerNDC)*vec2(1.38,1.);
+    float nearLight=probeLight.z*exp(-1.6*dot(pointerRay,pointerRay));
+    vec3 baseKey=vec3(-.55+.68*keyLight.y*(keyLight.x-.21),.76,.54);
+    vec3 key=normalize(mix(baseKey,normalize(vec3(pointerRay+.015,.36)),.89*nearLight));
     vec3 halfVec=normalize(key+vec3(0.,0.,1.));
     vec3 tangent=cross(axisVS,spoke);
     // The reflection fans stay in camera space while the print spins.
     // The tangent component separates the two sides of each spectral fan.
     float phase=dot(halfVec,tangent);
-    float fan=1.-smoothstep(.012,.155,abs(phase));
+    float fan=1.-smoothstep(.012,.155-.077*nearLight,abs(phase));
     float streak=1.-smoothstep(.0,.034,abs(phase-.047));
     float grazing=1.-abs(axisVS.z);
-    vec3 spectrum=.5+.5*cos(vec3(.12,2.21,4.31)+phase*30.+radius*5.+grazing*4.);
+    vec3 spectrum=.5+.5*cos(vec3(.12,2.21,4.31)+phase*(30.+21.*nearLight)+radius*5.+grazing*4.+nearLight*1.74);
+    // Angle-dependent interference in the protective film. A second,
+    // broader lobe follows the fill strip across the recording surface.
+    float film=6.28*(1.32-.47*grazing+.08*radius);
+    vec3 coating=.5+.5*cos(film*vec3(.85,1.,1.21));
+    float returnFan=pow(max(0.,1.-abs(dot(tangent,normalize(vec3(.74,.24,.62))))),12.);
     float sky=.5+.5*dot(spoke,key);
     float spec=pow(clamp(dot(n,halfVec),0.,1.),42.);
     float bevel=1.-abs(dot(n,axisVS));
@@ -99,10 +110,15 @@ export const discFragment = `
     // Fade unresolved tracks before they can form moving moire patterns.
     float tracks=cos(750.*radius)*(1.-smoothstep(.002,.005,aa));
     float guard=1.-.64*smoothstep(.45,.62,-p.y);
+    float secondary=1.-smoothstep(.008,.077,abs(phase+.123));
+    c+=nearLight*guard*hasFace*(.055*secondary*spectrum.brg+fan*(.088+.24*spectrum));
+    c+=instrument.y*hasFace*.066*returnFan*coating;
     c+=guard*hasFace*(fan*(.034+.111*spectrum)+.038*streak+.009*tracks);
     c+=hasFace*(.05+.09*spectrum)*(1.-smoothstep(.001,.016,abs(radius-.964)));
     vec3 metal=mix(low,high,clamp(.14+shine+.32*bevel,0.,1.));
     metal+=.17*spectrum*fan+.041*tracks;
+    float coatingBand=smoothstep(.17,.31,radius)*(1.-smoothstep(.95,.982,radius));
+    c+=coatingBand*returnFan*(.026+.074*coating)*guard*hasFace;
     vec3 reflection=softbox(reflect(vec3(0.,0.,-1.),n),1.3+abs(phase)*3.);
     metal+=reflection*(.14+.41*bevel);
     c+=reflection*(.018+.056*fan)*guard;
@@ -137,15 +153,24 @@ export const discFragment = `
     if(dot(n,axisVS)<-.995){
       float lobe=1.-smoothstep(.02,.42,abs(phase));
       vec3 foil=mix(low,high,.31+.33*sky+.21*lobe+.13*spec);
-      foil+=(.11*lobe+.28*fan)*(spectrum-.24)+.019*tracks;
+      foil+=(.11*lobe+.28*fan)*(spectrum-.24)+.019*tracks+.12*returnFan*coating;
+      float stamp=texture2D(dataFace,vec2(1.-st.x,st.y)).a;
+      foil+=.024*lathe+.014*cos(radius*322.)+.019*cuts*smoothstep(.62,.91,radius);
+      foil+=.12*(1.-smoothstep(.235,.31,radius));
+      foil=mix(foil,vec3(.025,.058,.083),stamp*.93);
       c=mix(hub,foil,smoothstep(.14,.155,radius));
+    }
+    if(readHead>0.){
+      float beam=abs(radius-readHead);
+      float pickup=exp(-68.*abs(p.x+.38*p.y))*step(0.,p.y);
+      c+=vec3(.28,.78,1.)*(exp(-94.*beam)*(.35+pickup)+pickup*.24);
     }
     c=mix(c,fog,.42*frost)+vec3(.12,.35,.52)*inspect*(.22+.78*smoothstep(.92,.996,radius));
     // Alpha-to-coverage leaves the print opaque while the polycarbonate
     // rim and inner channel transmit the tray behind them on MSAA targets.
     float substrate=max(groove,smoothstep(.980,.991,radius));
     float coverage=1.-.38*substrate*(1.-.7*bevel);
-    gl_FragColor=sRGBTransferEOTF(vec4(clamp(c,0.,1.),coverage));
+    gl_FragColor=sRGBTransferEOTF(vec4(clamp(c,0.,1.),coverage*(1.-.88*ghost)));
     #include <colorspace_fragment>
   }
 `

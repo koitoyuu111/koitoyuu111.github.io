@@ -1,6 +1,7 @@
 import {preferences as localStorage,session as sessionStorage} from './preferences'
 import {navigate} from 'astro:transitions/client'
 import type { RecordInfo } from './library'
+import {bindWorkbench} from './workbench'
 import type { mountStage } from './stage'
 
 let stage:ReturnType<typeof mountStage>|undefined
@@ -10,16 +11,8 @@ const phone=matchMedia('(max-width:767px),(orientation:portrait)')
 const el=(id:string)=>document.getElementById(id)!
 const send=(type:string)=>window.dispatchEvent(new CustomEvent('rhine:'+type))
 const pad=(n:number)=>String(n).padStart(2,'0')
-let ctx:AudioContext|undefined
-// A very short filtered noise impulse, emitted only when the switch is on.
-function click(){
- if(localStorage.getItem('rhine-fx')!=='1'||!window.AudioContext)return
- ctx??=new AudioContext()
- const buffer=ctx.createBuffer(1,Math.floor(ctx.sampleRate*.055),ctx.sampleRate)
- const data=buffer.getChannelData(0)
- for(let i=0;i<data.length;i++)data[i]=(Math.random()-.5)*.26*Math.exp(-i/data.length*7)
- const node=ctx.createBufferSource();node.buffer=buffer;node.connect(ctx.destination);node.start()
-}
+import {effect} from './mechanicalFx'
+function click(){effect('select')}
 window.addEventListener('rhine:click',click)
 function init(){
  if(boundBody===document.body)return
@@ -52,16 +45,25 @@ function init(){
    document.querySelector<HTMLAnchorElement>('.strip a')!.href=backHref
    if(backRow)sessionStorage.setItem('rhine-rack-'+backRow.id,body.dataset.slug!)
  }
+ const probe=el('probe')
+ let markerTimer=0
+ function retract(){
+   if(!marker||marker.hidden)return
+   marker.classList.add('retract')
+   clearTimeout(markerTimer)
+   markerTimer=window.setTimeout(()=>{marker.hidden=true},180)
+ }
  let hoverTimer=0,hoverFrame=0,hoverSlot:number|undefined,blockedUntil=0
  function resetHover(ms=0){
    if(ms)blockedUntil=performance.now()+ms
    cancelAnimationFrame(hoverFrame);hoverFrame=0
    clearTimeout(hoverTimer);hoverSlot=undefined
    delete host.dataset.hit
-   if(marker)marker.hidden=true
+   delete host.dataset.locked
+   retract()
    stage?.mark(null);stage?.preview(null)
  }
- signal.addEventListener('abort',()=>resetHover(),{once:true})
+ signal.addEventListener('abort',()=>{resetHover();clearTimeout(markerTimer);delete host.dataset.probe},{once:true})
  if(detail){sessionStorage.setItem('rhine_boot_seen','1')}
  const isGlass=()=>document.documentElement.dataset.theme==='glass'
  function sync(){el('skin').querySelector('span')!.textContent=isGlass()?'实体纸壳':'孤星玻璃'}
@@ -80,8 +82,9 @@ function init(){
  let hiddenDisc=false
  function syncVisibility(){
    if(!reader)return
-   body.classList.toggle('diagram-scrolled',phone.matches&&reader.scrollTop>4)
-   const hidden=body.classList.contains('wide')||(phone.matches&&reader.scrollTop>=host.clientHeight)
+   const scroll=phone.matches&&!body.classList.contains('inspecting')?Math.max(0,reader.scrollTop):0
+   const hidden=body.classList.contains('wide')||(phone.matches&&scroll>=host.clientHeight)
+   if(!hidden&&phone.matches)body.style.setProperty('--model-scroll',scroll+'px')
    if(hiddenDisc!==hidden){
      hiddenDisc=hidden;stage?.sleep(hidden)
      body.classList.toggle('model-hidden',hidden)
@@ -93,6 +96,7 @@ function init(){
    const max=reader.scrollHeight-reader.clientHeight
    const ratio=max>0?Math.min(1,Math.max(0,reader.scrollTop/max)):0
    el('progress').style.width=ratio*100+'%';el('percent').textContent=Math.round(ratio*100)+'%'
+   body.style.setProperty('--reading',ratio*100+'%')
  }
  function wide(){
    if(!reader||phone.matches)return
@@ -128,7 +132,7 @@ function init(){
    stage?.changeRow(pool,index,delta)
    animate(delta,true)
    if(phone.matches)rows[all.indexOf(pool[index])].scrollIntoView({block:'nearest'})
-   click()
+   effect('rail')
  }
  function select(step=0,hover=false){
    if(axis){
@@ -150,9 +154,19 @@ function init(){
        rowControls.forEach((control,i)=>control.setAttribute('aria-pressed',String(row===i)))
      }
      const channel=row?racks[row]:null
-     el('number').textContent=pad(index+1);el('total').textContent=pad(pool.length)
+     const number=el('number')
+     number.dataset.previous=number.textContent??''
+     const shade:Record<string,string>={foc:'#9773c9',orbit:'#649bc7',pcb:'#c06250',reticle:'#4c92b2',hex:'#c49747',signal:'#55aa97'}
+     body.style.setProperty('--edition',shade[r.motif]??'#95a5ae')
+     el('register-id').textContent='R'+pad(row+1)+'   /   '+pad(index+1)+'–'+pad(pool.length)
+     number.textContent=pad(index+1);el('total').textContent=pad(pool.length)
      el('channel').textContent=(row?'COLLECTIONS':'TECHNICAL ARCHIVE')+'  /  '+(channel?.name||r.sub)+'  ↗'
-     el('record-name').textContent=r.name;el('record-code').textContent=r.code;el('record-tech').textContent=r.tech
+     el('record-name').textContent=r.name;el('record-code').textContent=r.code;el('record-tech').replaceChildren(...r.tech.split(/\s*\/\s*/).map((value,i)=>{
+       const tag=document.createElement('span')
+       tag.textContent=(i?'  /  ':'')+value
+       tag.style.setProperty('--i',String(i))
+       return tag
+     }))
      if(r.slug==='2026-dianti-h'&&!channel)el('channel').textContent='TECHNICAL ARCHIVE  /  2026 电赛 H 题 · 满分省一  ↗'
      const cover=document.querySelector<HTMLElement>('.backup-art span')
      if(cover)cover.textContent=r.label
@@ -172,7 +186,7 @@ function init(){
        stage?.select(index,step,hover)
      }
    }
-   if(step&&!hover)click()
+   if(step)click()
  }
  function pure(value:boolean){
    resetHover()
@@ -199,6 +213,8 @@ function init(){
      resetHover()
      if(rack&&body.classList.contains('pure'))pure(false)
      body.classList.remove('wide','toc-open')
+     if(probe)probe.hidden=true
+     delete host.dataset.probe
      if(detail)el('wide-btn').textContent='全宽阅读 [F]'
      syncVisibility()
    },{signal})
@@ -230,6 +246,7 @@ function init(){
        items:r.items,base:Math.max(0,r.items.findIndex(item=>item.slug===sessionStorage.getItem('rhine-rack-'+r.id)))
      })),row)
      if(detail){
+       for(const id of ['free-disc','free-mobile'])el(id).removeAttribute('disabled')
        updateSpin();stage?.expand(layers,lidOpen);if(annotated)stage?.guide(el('assembly-key'));status()
        if(hiddenDisc)stage?.sleep(true)
      }
@@ -246,6 +263,10 @@ function init(){
      body.classList.toggle('annotated',value)
      const key=el('assembly-key')
      key.hidden=!value
+     if(!value){
+       if(key.contains(document.activeElement))el(phone.matches?'guide-mobile':'guide-disc').focus({preventScroll:true})
+       key.querySelectorAll('.selected').forEach(node=>node.classList.remove('selected'))
+     }
      for(const id of ['guide-disc','guide-mobile'])el(id).setAttribute('aria-pressed',String(value))
      stage?.guide(value?key:null)
    }
@@ -265,18 +286,29 @@ function init(){
      if(annotated&&!layers)separate(true)
    }
    on('guide-disc',toggleGuide);on('guide-mobile',toggleGuide)
+   let saved={annotated,layers,lidOpen,spin}
+   const bench=detail?bindWorkbench(signal,()=>stage,enabled=>{
+     if(enabled){
+       saved={annotated,layers,lidOpen,spin}
+       spin=false;updateSpin();showGuide(true)
+     }else{
+       lidOpen=saved.lidOpen;spin=saved.spin;updateSpin()
+       showGuide(saved.annotated);separate(saved.layers)
+     }
+     syncVisibility()
+   }):undefined
    for(const button of body.querySelectorAll<HTMLElement>('#assembly-key button')){
      const point=()=>stage?.pointAt(Number(button.dataset.part))
      const clear=()=>stage?.pointAt(-1)
      button.addEventListener('pointerenter',point,{signal})
      button.addEventListener('focus',point,{signal})
-     button.addEventListener('click',point,{signal})
+     button.addEventListener('click',()=>bench?.open(Number(button.dataset.part)),{signal})
      button.addEventListener('pointerleave',clear,{signal})
      button.addEventListener('blur',clear,{signal})
    }
    host.addEventListener('pointerleave',()=>stage?.pointAt(-1),{signal})
    on('explode-disc',toggleLayers);on('explode-mobile',toggleLayers)
-   on('hinge-disc',()=>{click();lidOpen=layers||!lidOpen;separate(false)})
+   on('hinge-disc',()=>{effect(lidOpen?'lock':'hinge');lidOpen=layers||!lidOpen;separate(false)})
    on('reset-disc',()=>{stage?.reset();lidOpen=true;separate(false)})
    on('pure',()=>pure(!body.classList.contains('pure')))
    on('wide-btn',wide);on('toc-btn',()=>body.classList.toggle('toc-open'))
@@ -302,26 +334,43 @@ function init(){
      if(hit===hoverSlot)return
      clearTimeout(hoverTimer)
      hoverSlot=hit
-     stage.preview(hit===0?null:hit)
+     delete host.dataset.locked
+     stage.preview(hit)
      const choose=()=>{
        if(!marker||signal.aborted||hoverSlot!==hit||host.matches(':active')||
          document.querySelector('dialog[open]'))return
-       stage?.preview(null)
        if(hit!==0)select(hit,true)
+       clearTimeout(markerTimer)
+       marker.classList.remove('retract','deployed')
+       marker.hidden=false
+       host.dataset.locked=''
+       void marker.offsetWidth
+       marker.classList.add('deployed')
        hoverSlot=0
        marker.querySelector('span')!.textContent=pad(index+1)+'  /  '+pool[index].code
+       marker.querySelector('small')!.textContent=pool[index].label
+       marker.querySelector('em')!.textContent=pool[index].tech.split('/').slice(0,2).join(' / ').trim()
        stage?.mark(marker)
      }
      if(hit===0)choose()
      else hoverTimer=window.setTimeout(choose,85)
    }
-   host.addEventListener('pointerleave',()=>{mx=my=-1;stage?.aim(0,0);resetHover()},{signal})
+   host.addEventListener('pointerleave',()=>{
+     mx=my=-1;stage?.aim(0,0,false);resetHover()
+     if(probe)probe.hidden=true
+     delete host.dataset.probe
+   },{signal})
    host.onpointerdown=e=>{
      if(e.button!==0)return
-     resetHover()
+     if(!detail&&host.dataset.locked===undefined)resetHover()
+     else if(rack)stage?.press(true)
      host.setPointerCapture(e.pointerId);px=x=e.clientX;py=y=e.clientY;moved=false
    }
    host.onpointermove=e=>{
+     if(probe&&e.pointerType==='mouse'&&!phone.matches&&!reduced.matches&&!body.classList.contains('flat')){
+       probe.hidden=false;host.dataset.probe=''
+       probe.style.transform='translate3d('+(e.clientX-22)+'px,'+(e.clientY-22)+'px,0)'
+     }else if(probe){probe.hidden=true;delete host.dataset.probe}
      if(!host.hasPointerCapture(e.pointerId)){
        if(e.pointerType==='mouse'&&!phone.matches&&!axis&&!e.buttons){
          if(annotated)stage?.pointAt(-1,e.clientX,e.clientY)
@@ -334,8 +383,13 @@ function init(){
        }
        return
      }
+     if(rack&&e.pointerType==='touch')stage?.tiltTouch((e.clientX-x)/92)
      moved ||= Math.hypot(e.clientX-x,e.clientY-y)>6
-     if(detail&&moved)stage?.turn(e.clientX-px,e.clientY-py)
+     if(moved&&rack&&hoverSlot!==undefined)resetHover()
+     if(detail&&moved){
+       stage?.turn(e.clientX-px,e.clientY-py)
+       if(body.classList.contains('inspecting')&&el('orbit').getAttribute('aria-pressed')==='true')bench?.sync()
+     }
      px=e.clientX;py=e.clientY
    }
    // The transparent reader sits above the mobile canvas. Forward only
@@ -358,10 +412,11 @@ function init(){
      reader.addEventListener('pointercancel',end,{signal})
      reader.addEventListener('pointerleave',end,{signal})
    }
-   host.onpointercancel=()=>stage?.reset()
+   host.onpointercancel=()=>{stage?.press(false);stage?.tiltTouch(0);resetHover();stage?.reset()}
    host.onpointerup=e=>{
+    if(rack){stage?.press(false);stage?.tiltTouch(0)}
     if(!host.hasPointerCapture(e.pointerId))return
-    if(detail){stage?.reset();return}
+    if(detail){if(!moved)bench?.pick(e.clientX,e.clientY);stage?.reset();return}
     if(body.classList.contains('pure')){pure(false);return}
     if(moved){
       const dx=e.clientX-x,dy=e.clientY-y
@@ -384,14 +439,25 @@ function init(){
     else select(Math.sign(distance))
    },{signal,passive:true})
  }else stage?.sleep(true)
- if(rack)on('inspect',click)
+ if(rack)on('inspect',()=>effect('release'))
  if(axis)for(const [i,link] of lanes.entries()){
    const highlight=()=>{if(i!==lane)select(i-lane)}
    link.addEventListener('pointerenter',highlight,{signal})
    link.addEventListener('focus',highlight,{signal})
  }
  document.addEventListener('keydown',e=>{
-   if(document.querySelector('dialog[open],.fancybox__container,.f-html.has-html')||e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement||e.defaultPrevented)return
+   if(document.querySelector('dialog[open],.fancybox__container,.f-html.has-html')||e.defaultPrevented)return
+   if(detail&&!e.repeat&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!body.classList.contains('wide')&&!body.classList.contains('flat')&&
+      !(e.target instanceof HTMLTextAreaElement)&&!(e.target instanceof HTMLInputElement&&e.target.type!=='range')&&['s','b'].includes(e.key.toLowerCase())){
+      e.preventDefault()
+      el('free-disc').matches(':disabled')||document.getElementById(e.key.toLowerCase()==='s'?'scan':'flip')?.click()
+      return
+   }
+   if(body.classList.contains('inspecting')){
+     if(!e.repeat&&(e.key==='Escape'||e.key.toLowerCase()==='v'))el('leave-bench').click()
+     return
+   }
+   if(e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement)return
    if(document.querySelector('#boot:not([hidden])')){if(['Escape','Enter',' '].includes(e.key)){e.preventDefault();el('skip')?.click()}return}
    if(e.key==='/'||((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k')){e.preventDefault();send('search');return}
    if(e.ctrlKey||e.metaKey||e.altKey)return
@@ -400,6 +466,7 @@ function init(){
     else if(body.classList.contains('pure'))pure(false)
     else if(detail||axis)navigate(backHref)
    }else if(e.key.toLowerCase()==='f'&&detail)wide()
+   else if(e.key.toLowerCase()==='v'&&detail&&!e.repeat&&!body.classList.contains('wide')&&!body.classList.contains('flat'))el('free-disc').click()
    else if(e.key.toLowerCase()==='i'&&detail&&!e.repeat&&!body.classList.contains('wide')&&!body.classList.contains('flat'))el('guide-disc').click()
    else if(e.key.toLowerCase()==='o'&&detail&&!e.repeat&&!body.classList.contains('wide'))el('hinge-disc').click()
    else if(e.key.toLowerCase()==='e'&&detail&&!e.repeat&&!body.classList.contains('wide'))el('explode-disc').click()

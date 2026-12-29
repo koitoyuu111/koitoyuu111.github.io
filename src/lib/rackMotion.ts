@@ -1,7 +1,7 @@
 // Normalized to a short web gesture from the two crests, independent lamp
 // and damped lift in LBEILC/RhineLabUI motion.ts and film-motion.ts.
 // MIT © 2026 LBEILC. See /rhine/LICENSE.txt.
-export const rowDuration=840
+export const rowDuration=850
 const clamp=(t:number)=>Math.min(1,Math.max(0,t))
 export function glide(time:number){
  const t=clamp(time)
@@ -85,10 +85,10 @@ export class RowMotion {
  update(now:number,reduced:boolean){
    const t=reduced?1:clamp((now-this.start)/rowDuration)
    if(t===1){this.reset();return 1}
-   const u=clamp(t/.92),tail=1-u
-   this.shift=this.from*(1-glide(u))+this.initialSpeed*u*tail**3
-   this.velocity=-30*this.from*u*u*tail*tail+this.initialSpeed*tail*tail*(1-4*u)
-   this.lamp=this.lampStart*(1-glide((t-.09)/.71))
+   const u=clamp((t-.11)/.72),tail=1-u
+   this.shift=this.from*(1-glide(u))+this.initialSpeed*t*(1-t)**3
+   this.velocity=-30*this.from*u*u*tail*tail/.72+this.initialSpeed*(1-t)**2*(1-4*t)
+   this.lamp=this.lampStart*(1-glide((t-.08)/.77))
    this.intensity=(this.initialLight+(1-this.initialLight)*glide(t/.22))*(1-glide((t-.76)/.24))
    const pull=glide(t/.42)*(1-glide((t-.42)/.58))-.082*bell((t-.84)/.06)*(1-glide((t-.86)/.14))
    this.pitch=this.initialPitch*(1-glide(t/.52))+.116*pull

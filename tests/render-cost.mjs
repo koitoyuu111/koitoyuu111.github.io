@@ -12,6 +12,8 @@ try{
   // Instrument the browser, keeping instrumentation out of the shipped app.
   await page.addInitScript(()=>{
     sessionStorage.setItem('rhine_boot_seen','1')
+    // Isolate quiescent cost from the optional low-frequency light sequence.
+    localStorage.setItem('rhine-standby','0')
     const stats=window.renderStats={frames:0,draws:0,triangles:0,discMaps:0,shadowDraws:0,shadows:0,crop:0,instances:0}
     let offscreen=false,shadowDraws=0,shadowTriangles=0
     const proto=WebGL2RenderingContext.prototype
@@ -42,7 +44,7 @@ try{
     }
   })
   async function settled(label,limit){
-    await page.waitForTimeout(label==='reader'?1850:1350)
+    await page.waitForTimeout(label==='reader'||label==='hover'?1850:1350)
     // Drain submissions already queued behind cold shader compilation on
     // SwiftShader. Still require no new draws over the full idle window.
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))))

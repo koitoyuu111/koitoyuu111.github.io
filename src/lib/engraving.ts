@@ -7,7 +7,7 @@ export function fittings(body:Part,hinge:T.BufferGeometry,glass:boolean,lightwei
  const p=hinge.getAttribute('position'),n=hinge.getAttribute('normal'),finish=hinge.getAttribute('finish')
  for(let i=0;i<p.count;i++){
    const x=p.getX(i),z=p.getZ(i)
-   body.p.push(x+(!glass&&x<-.515&&x>-.574&&z>-.043?-.059:0),p.getY(i),z)
+   body.p.push(x+(!glass&&x<-.515&&x>-.574&&z>-.0435?-.059:0),p.getY(i),z)
    body.n.push(n.getX(i),n.getY(i),n.getZ(i))
    body.tag.push(finish.getX(i))
  }
@@ -24,14 +24,14 @@ export function fittings(body:Part,hinge:T.BufferGeometry,glass:boolean,lightwei
    if(geo!==source)geo.dispose()
    source.dispose()
  }
- for(const x of [-.538,.631])for(const y of [-.453,.453]){
-   add(new T.TorusGeometry(.016,.0028,6,32).translate(x,y,.042),14)
+ for(const x of [-.513,.612])for(const y of [-.454,.454]){
+   add(new T.TorusGeometry(.016,.0028,6,32).translate(x,y,-.039),14)
  }
 }
 
 // Printed onto the clear front, so the registration marks and the disc
 // separate in parallax. The clear window stays free of ink over the artwork.
-export function glassEtching(){
+export function glassEtching(code:string){
  const c=document.createElement('canvas')
  c.width=1728;c.height=1280
  const g=c.getContext('2d')!
@@ -60,7 +60,7 @@ export function glassEtching(){
  g.font='bold 19px monospace'
  g.fillText('POLYCARBONATE',1358,1139)
  g.fillText('PC   /   01',1358,1164)
- g.font='bold 16px monospace';g.fillText('NO.  01   /   4310',1359,1190)
+ g.font='bold 16px monospace';g.fillText('NO.  '+code,1359,1190,188)
  g.save()
  g.translate(78,340);g.rotate(Math.PI/2)
  g.font='bold 28px monospace';g.fillText('K O I T O Y U U   /   L A B',0,0)

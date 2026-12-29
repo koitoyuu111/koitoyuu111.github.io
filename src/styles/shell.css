@@ -122,11 +122,6 @@ kbd{display:inline-block;font:inherit;font-size:.92em;border:1px solid currentCo
 .row-ticks button[aria-pressed=true]:after{transform:scaleY(1.5)}
 .row-ticks button[aria-pressed=true]:after{opacity:1;background:var(--accent-text)}
 .row-ticks button:hover:after{opacity:.85}
-.disc-marker{position:absolute;top:0;left:0;pointer-events:none;display:flex;gap:6px;align-items:center;will-change:transform}
-.disc-marker span{font:clamp(9px,.7vw,16px) var(--mono);padding:3px 6px;color:var(--panel);background:var(--ink);white-space:nowrap}
-.disc-marker span{animation:marker-open .23s cubic-bezier(.21,.7,.25,1)}
-@keyframes marker-open{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
-.disc-marker i{width:6px;height:6px;background:var(--accent);box-shadow:0 0 0 1px rgba(var(--veil),.75)}
 body[data-view=rack] #stage[data-hit]{cursor:pointer}
 body[data-view=rack] #stage:active{cursor:grabbing}
 body.pure .imprint{opacity:0}
@@ -284,7 +279,7 @@ body[data-view=page] .aux{padding-inline:var(--edge)}
 }
 
 /* An orthographic overlay. Labels remain horizontal during inspection. */
-#guide-mobile,.wide #assembly-key,.flat #assembly-key,.diagram-scrolled #assembly-key{display:none}
+#free-mobile,#guide-mobile,.wide #assembly-key,.flat #assembly-key,.model-hidden #assembly-key{display:none}
 #guide-disc[aria-pressed=true],#guide-mobile[aria-pressed=true]{color:var(--accent-text)}
 #assembly-key{position:fixed;inset:0;pointer-events:none;z-index:2;overflow:hidden}
 #assembly-key svg{width:100%;height:100%;fill:none;stroke:var(--accent-text);stroke-width:1}
@@ -300,7 +295,10 @@ body[data-view=page] .aux{padding-inline:var(--edge)}
 #assembly-key span{position:absolute;top:20.5%;left:var(--edge);color:var(--ink)}
 @media(min-width:768px) and (orientation:landscape){
  .detail-id{max-width:49vw}
- .detail-id button{margin-right:min(1vw,17px)}
+ .detail-id button{margin-right:.8vw}
+ @media(max-width:1160px){.detail-id button{font-size:10px;margin-right:.65vw}}
+ @media(max-height:490px){.detail-id button{margin-top:0}}
+
  @media(max-height:790px){body.annotated .detail-id :is(b,small){display:none}}
  @media(max-width:940px){.detail-id button{margin-right:5px;font-size:10px}}
 }
@@ -319,4 +317,53 @@ body[data-view=page] .aux{padding-inline:var(--edge)}
  body.annotated .detail-id button{margin-top:0}
  #assembly-key span{display:none}
  #assembly-key button{padding:2px 3px}
+}
+@media(max-width:767px),(orientation:portrait){
+ body:not(.flat) #free-mobile{display:block;position:absolute;top:0;right:10px;padding:8px;font-size:12px;background:var(--panel);border-left:2px solid var(--accent)}
+ body.annotated:not(.flat) #free-mobile{right:50%;transform:translateX(50%);font-size:11px;padding:6px}
+ body[data-view=detail]:not(.inspecting) :is(#stage,#assembly-key){
+   transition-property:none;transform:translateY(calc(-1 * var(--model-scroll,0px)));clip-path:inset(var(--model-scroll,0px) 0 0)
+ }
+ body[data-view=detail].model-hidden #stage{visibility:hidden}
+ body.annotated .model-status{top:calc(var(--mast) + 30px)}
+ body:not(.inspecting) .model-status{max-width:calc(100% - 108px);left:10px;transition-property:none;transform:translateY(calc(-1 * var(--model-scroll,0px)));clip-path:inset(var(--model-scroll,0px) 0 0)}
+ body.annotated:not(.inspecting) .model-status{clip-path:inset(max(0px,calc(var(--model-scroll,0px) - 30px)) 0 0)}
+}
+body.inspecting .mast{display:none}
+body.inspecting :is(.detail-id,.reader,.strip,.imprint),body.inspecting #assembly-key span{visibility:hidden;pointer-events:none}
+body.inspecting #stage,body.inspecting #assembly-key{inset:0;height:100dvh}
+body.inspecting .model-status{left:var(--edge);top:72px}
+body.inspecting{background:radial-gradient(ellipse at 49% 41%,var(--panel),var(--paper) 74%)}
+body.inspecting #stage:before{content:"";position:absolute;inset:0;background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:44px 44px;opacity:.21;mask-image:radial-gradient(ellipse,#000,transparent 80%)}
+#local-axes line{stroke:currentColor;stroke-dasharray:none;opacity:1;stroke-width:1.2}
+#local-axes text{font:11px var(--mono);fill:currentColor;stroke:none}
+#local-axes g:first-child{color:#dc8254}
+#local-axes g:nth-child(2){color:#489b82}
+#local-axes g:last-child{color:#608ddd}
+#workbench{position:fixed;inset:0;z-index:3;pointer-events:none;font-size:13px}
+#workbench header{position:absolute;inset:18px var(--edge) auto;display:flex;align-items:center;justify-content:space-between;gap:8px}
+#workbench small{font:11px var(--mono);letter-spacing:.13em;color:var(--accent-text)}
+#workbench strong{display:block;margin-top:5px;font-weight:500}
+#workbench button{white-space:nowrap;padding:7px 11px;pointer-events:auto;min-height:32px}
+#workbench button:disabled{opacity:.36}
+#workbench button:not(:disabled):hover,#workbench button[aria-pressed=true]{color:var(--accent-text);background:var(--secondary)}
+#leave-bench{border:1px solid var(--line);background:var(--panel)}
+.bench-dock{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);display:grid;grid-template-columns:auto auto;gap:3px 18px;border-left:2px solid var(--accent);padding:5px 12px;background:var(--panel);box-shadow:0 12px 32px #03173512;pointer-events:auto}
+.bench-dock div{display:flex;align-items:center;justify-content:space-between}
+.bench-zoom{border-left:1px solid var(--line);padding-left:12px}
+.bench-range{border-top:1px solid var(--line);grid-column:1/-1;padding-top:3px;gap:10px}
+.bench-dock output{font:12px var(--mono);color:var(--accent-text);min-width:4ch;text-align:center}
+#travel{accent-color:var(--accent-text);flex:1;min-width:55px;cursor:ew-resize}
+@media(max-width:767px),(orientation:portrait){
+ #workbench{font-size:12px}
+ #workbench header{inset:12px 12px auto}
+ .bench-dock{width:calc(100% - 16px);bottom:6px;grid-template-columns:1fr;padding:2px 5px 4px;gap:0}
+ #workbench button{padding:5px clamp(3px,1.45vw,12px);min-height:34px}
+ .bench-zoom{border-left:0;border-top:1px solid var(--line);padding:0}
+ .bench-range{gap:5px}
+ body.inspecting #assembly-key button{min-height:36px}
+}
+@media(max-height:510px) and (min-width:768px){
+ #workbench header{top:5px}
+ .bench-dock{bottom:4px}
 }

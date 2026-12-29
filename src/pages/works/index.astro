@@ -35,7 +35,7 @@ const works = projects.flatMap(project => {
             <img src={work.image} width="68" height="68" loading="lazy" alt="" />
           </a>
           <div>
-            <a class="record-name" href={`/posts/${work.slug}/`}>{work.title}</a>
+            <small class="equipment">LAB　/　UNIT {String(i+1).padStart(2,"0")}　 ·　{work.date.slice(0,4)}</small><a class="record-name" href={`/posts/${work.slug}/`}>{work.title}</a>
             <details>
               <summary>项目简介</summary>
               <p>{work.summary}</p>
@@ -52,3 +52,11 @@ const works = projects.flatMap(project => {
     ))}
   </div>
 </Secondary>
+<style>
+ .equipment{display:block;font:10px var(--mono);color:var(--accent-text);letter-spacing:.12em;margin-bottom:6px}
+ .record-work-summary>a{box-shadow:0 0 0 1px var(--line),inset 0 0 0 3px var(--panel)}
+ .record-row.record-work{transition:box-shadow .18s,background .18s}
+ .record-work:is(:hover,:focus-within){box-shadow:inset 3px 0 #da9c42;background:var(--secondary)}
+ .record-work-summary img{filter:saturate(.73);transition:filter .24s}
+ .record-work:hover img{filter:saturate(1)}
+</style>

@@ -42,8 +42,13 @@ export function glassCapture(){
  const liveGlass={value:0}
  const matrix=new T.Matrix4(),bounds=new T.Box3(),origin=new T.Vector2()
  const box=new T.Box3(new T.Vector3(-.676,-.501,-.055),new T.Vector3(.676,.501,.058))
+ // Retain the few recurring crop sizes seen while rotating. A 12 MiB
+ // ceiling also bounds the cost on large or high-DPI canvases.
+ const pool=new Map<string,T.FramebufferTexture>()
+ let pixels=0
  function release(){
-   glassBuffer.value?.dispose()
+   for(const target of pool.values())target.dispose()
+   pool.clear();pixels=0
    glassBuffer.value=null
  }
  function enable(on:boolean){
@@ -60,14 +65,22 @@ export function glassCapture(){
    const center=(sum:number,size:number,max:number)=>T.MathUtils.clamp(Math.floor((.5+.25*sum)*max-size*.5),0,max-size)
    origin.set(center(bounds.min.x+bounds.max.x,width,w),center(bounds.min.y+bounds.max.y,height,h))
    captureRect.value.set(origin.x,origin.y,width,height)
-   const map=glassBuffer.value
-   if(!map||map.image.width!==width||map.image.height!==height){
-     release()
-     const buffer=new T.FramebufferTexture(width,height)
-     buffer.minFilter=buffer.magFilter=T.LinearFilter
-     glassBuffer.value=buffer
+   const key=width+'x'+height
+   let target=pool.get(key)
+   if(target)pool.delete(key)
+   else{
+     while(pool.size&&(pool.size>=5||pixels+width*height>3145728)){
+       const [old,map]=pool.entries().next().value!
+       pixels-=map.image.width*map.image.height
+       pool.delete(old);map.dispose()
+     }
+     target=new T.FramebufferTexture(width,height)
+     target.minFilter=target.magFilter=T.LinearFilter
+     pixels+=width*height
    }
-   renderer.copyFramebufferToTexture(glassBuffer.value!,origin)
+   pool.set(key,target)
+   glassBuffer.value=target
+   renderer.copyFramebufferToTexture(target,origin)
  }
  return {uniforms:{glassBuffer,captureRect,liveGlass},enable,capture,release}
 }

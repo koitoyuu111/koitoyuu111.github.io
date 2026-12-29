@@ -11,7 +11,7 @@ export function shelfParts(){
   const read=batchReader(Uint8Array.from(atob(shelf.slice(shelf.indexOf(',')+1)),c=>c.charCodeAt(0)))
   const clasp=read(),cover=read(),guide=read()
   cover.setAttribute('layerId',cover.getAttribute('finish'))
-  return {clasp,cover,guide,lite:read(),joint:read(),core:read(),bank:read()}
+  return {clasp,cover,guide,lite:read(),joint:read(),core:read(),bank:read(),sled:read()}
 }
 export async function fetchBinary(url:string){
   const response=await fetch(url,{signal:AbortSignal.timeout(8000)})
@@ -54,9 +54,9 @@ function batchReader(compressed:Uint8Array){
   return read
 }
 
-export function machinedMetal(glass:boolean,keyLight:{value:T.Vector3},studio:{value:T.Texture}){
+export function machinedMetal(glass:boolean,keyLight:{value:T.Vector3},studio:{value:T.Texture},probeLight:{value:T.Vector4},instrument:{value:T.Vector4}){
   return new T.ShaderMaterial({
-    uniforms:{keyLight,studio,latch:{value:0},inspect:{value:0},open:{value:0}},
+    uniforms:{keyLight,studio,probeLight,instrument,ghost:{value:0},latch:{value:0},inspect:{value:0},open:{value:0}},
     defines:glass?{GLASS_CASE:1}:{},
     vertexShader:`
       attribute float finish;
@@ -64,6 +64,7 @@ export function machinedMetal(glass:boolean,keyLight:{value:T.Vector3},studio:{v
       uniform float open;
       varying float metal;
       varying vec3 p,n,tangent;
+      varying vec2 projected;
       void main(){
         p=position;
         n=normalMatrix*normal;
@@ -83,25 +84,33 @@ export function machinedMetal(glass:boolean,keyLight:{value:T.Vector3},studio:{v
           }
           float radial=length(p.xy);
           float finger=smoothstep(.016,.021,radial)*(1.-smoothstep(.030,.035,radial));
-          pt.xy*=1.-.13*finger*smoothstep(.017,.039,p.z)*open;
+          float sequence=.035*(1.+cos(6.*atan(p.y,p.x)));
+          float closure=smoothstep(sequence,.95+sequence*.5,open);
+          pt.xy*=1.-.15*finger*smoothstep(.017,.039,p.z)*closure;
+          pt.z-=.003*closure*finger*smoothstep(.031,.043,p.z);
         #endif
         #ifdef USE_INSTANCING
           pt=instanceMatrix*pt;
         #endif
         gl_Position=projectionMatrix*modelViewMatrix*pt;
+        projected=gl_Position.xy;
       }`,
     fragmentShader:`
       ${studioShader}
       varying float metal;
       varying vec3 p,n,tangent;
+      varying vec2 projected;
       uniform vec3 keyLight;
-      uniform float latch,inspect;
+      uniform vec4 probeLight,instrument;
+      uniform float latch,inspect,ghost;
       uniform float open;
       void main(){
         vec3 N=normalize(n);
         vec3 R=reflect(vec3(0.,0.,-1.),N);
         float d=length(p.xy);
-        vec3 L=normalize(vec3(-.52,.73,.48));
+        vec2 delta=probeLight.xy-projected;
+        float proximity=probeLight.z*exp(-5.*dot(delta,delta));
+        vec3 L=normalize(vec3(-.52,.73,.48)+vec3(delta.x+.25,delta.y-.47,.14)*proximity);
         float fill=max(0.,dot(N,L));
         float a=dot(normalize(tangent),normalize(L+vec3(0.,0.,1.)));
         float brush=exp(-18.*a*a)+.46*exp(-180.*a*a);
@@ -125,6 +134,8 @@ export function machinedMetal(glass:boolean,keyLight:{value:T.Vector3},studio:{v
         if(metal>3.5)c=mix(vec3(1.,.51,.14),vec3(1.,.99,.82),.18+.45*keyLight.z+.4*pass+.51*latch);
         vec3 reflection=softbox(R,1.55+2.6*abs(a));
         c+=reflection*(.055+.25*brush+.19*edge)*mix(vec3(1.),light,step(1.5,metal));
+        c+=light*proximity*(.18*edge+.34*brush+.43*exp(-54.*abs(delta.x-.31*delta.y)));
+        if(metal>2.5)c+=light*(.28*instrument.z+.27*instrument.x+.52*pass+.38*instrument.w);
         // Self-shadow under the lip fades when the pressing lifts clear.
         float occlusion=(1.-smoothstep(.457,.483,d))*smoothstep(.025,.047,d);
         #ifndef USE_INSTANCING
@@ -139,11 +150,13 @@ export function machinedMetal(glass:boolean,keyLight:{value:T.Vector3},studio:{v
         #else
           c*=.57+.33*fill+.28*pass;
           if(metal>2.5)c+=light*.26;
+          float streak=projected.y-.34*projected.x-.12*sin(projected.x*7.+probeLight.x*3.)-.21*probeLight.y;
+          c+=light*proximity*(.35*exp(-112.*abs(streak))+.14*exp(-92.*abs(streak-.026)));
         #endif
         c*=.79+.21*smoothstep(-.023,.012,p.z);
         float bounce=1.-smoothstep(.0,.26,abs(.31*p.x+p.y-.31));
         c+=vec3(.08,.115,.155)*bounce*open;
-        gl_FragColor=sRGBTransferEOTF(vec4(clamp(c,0.,1.),1.));
+        gl_FragColor=sRGBTransferEOTF(vec4(clamp(c,0.,1.),1.-.88*ghost));
         #include <colorspace_fragment>
       }`
   })

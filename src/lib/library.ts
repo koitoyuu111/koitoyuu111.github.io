@@ -17,14 +17,14 @@ export async function library(){
  const records=posts.map(({slug,data,body})=>{
    const spec=specs[slug], tags=data.tags??[]
    const custom=data as typeof data & {archiveCode?:string;discMotif?:string;spineColor?:string}
-   return {slug,href:'/posts/'+slug+'/',title:data.title,date:data.published.toISOString().slice(0,10),tags,
+   return {slug,href:'/posts/'+slug+'/',title:data.title,revision:(data.updated??data.published).toISOString().slice(0,10),date:data.published.toISOString().slice(0,10),tags,
     label:spec?.[3]??data.title.slice(0,12),name:spec?.[4]??data.title,sub:spec?.[5]??data.category??'技术笔记',
     code:custom.archiveCode||getCode(slug),color:custom.spineColor||spec?.[2]||'#33444a',
     motif:custom.discMotif||spec?.[1]||rules.find(([p])=>new RegExp(p,'i').test(tags.join()))?.[1]||'seal',
     tech:spec?.[6]??tags.slice(0,3).join('  /  '),description:data.description||'',size:(body||'').replace(/\s/g,'').length}
  })
  const [code,motif,color,label,name,sub,tech]=specs.foc
- records.push({slug:'foc',href:'/foc/',title:name,name,date:'2026-08-01',tags:['FOC','电机'],code,motif,color,label,sub,tech,description:'15 章课程，37 个交互演示。从旋转磁场到无感控制。',size:0})
+ records.push({slug:'foc',href:'/foc/',title:name,name,revision:'2026-08-01',date:'2026-08-01',tags:['FOC','电机'],code,motif,color,label,sub,tech,description:'15 章课程，37 个交互演示。从旋转磁场到无感控制。',size:0})
  const order=Object.keys(specs)
  return records.sort((a,b)=>order.indexOf(a.slug)-order.indexOf(b.slug))
 }

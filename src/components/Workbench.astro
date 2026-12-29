@@ -1,0 +1,35 @@
+---
+interface Props { code:string }
+const {code}=Astro.props
+---
+<section id="workbench" hidden aria-label="自由检视" data-pagefind-ignore>
+  <header>
+    <div><small>INSPECTION　/　{code}</small><strong id="component-info" aria-live="polite"></strong></div>
+    <button id="leave-bench" aria-keyshortcuts="Escape">返回文章 ↗</button>
+  </header>
+  <i id="scan-plane" aria-hidden="true"></i>
+  <div class="study-mode">
+    <button id="scan" aria-pressed="false" aria-keyshortcuts="S">工程扫描 <kbd>S</kbd></button>
+    <button id="flip" aria-pressed="false" aria-keyshortcuts="B">翻转光盘 <kbd>B</kbd></button>
+    <button id="sweep" hidden>自动扫描</button>
+    <output id="readout" hidden></output>
+  </div>
+  <div class="bench-dock">
+    <div class="bench-view">
+      {['正面','背面','俯视','侧面','轴测'].map((v,i)=><button data-viewpoint={i}>{v}</button>)}
+      <button id="orbit" aria-pressed="false">环绕</button>
+      <button id="home-camera">复位</button>
+    </div>
+    <div class="bench-zoom">
+      <button id="zoom-out" aria-label="缩小">−</button><output id="magnification">100%</output><button id="zoom-in" aria-label="放大">＋</button>
+      <button id="solo" aria-pressed="false" disabled>隔离</button>
+      <button id="clear-part" disabled>全件</button>
+    </div>
+    <div class="bench-range">
+      <button id="pack">合拢</button>
+      <input id="travel" type="range" aria-label="分层进度" min="0" max="1000" value="0"/>
+      <output for="travel" id="distance">0%</output>
+      <button id="unpack">分离</button>
+    </div>
+  </div>
+</section>

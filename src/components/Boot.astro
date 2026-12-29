@@ -13,6 +13,7 @@ const contour = "M295 71C295 38 273 15 240 15C206 15 187 41 155 71C123 102 104 1
     <span>EMBEDDED SYSTEMS</span>
     <span>ARCHIVE <b>OS</b></span>
   </div>
+  <div class="selftest" aria-hidden="true"><span>01　OPTICS</span><span>02　ALIGN</span><span>03　ARRAY</span></div>
   <small class="boot-credit" aria-hidden="true">POWERED BY RHINE LAB</small>
   <svg class="boot-scene" aria-hidden="true" viewBox="-960 -540 1920 1080" fill="currentColor">
     <text data-access x="-164" y="7" font-size="19"></text>
@@ -294,6 +295,13 @@ const contour = "M295 71C295 38 273 15 240 15C206 15 187 41 155 71C123 102 104 1
     touch-action:none;
     user-select:none;
   }
+  .selftest{position:absolute;left:var(--edge);bottom:4.5vh;display:flex;gap:14px;font:10px var(--mono);letter-spacing:.09em}
+  .selftest span{display:grid;gap:5px}
+  .selftest span:before{content:"";height:4px;background:repeating-linear-gradient(90deg,currentColor 0 4px,transparent 4px 6px);animation:calibrate .82s steps(12) both}
+  .selftest span:nth-child(2):before{animation-delay:.88s}
+  .selftest span:nth-child(3):before{animation-delay:1.8s}
+  @keyframes calibrate{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+  @media(max-width:600px){.selftest{bottom:10vh}}
   .boot-white,.boot-scene { position:absolute;inset:0;width:100%;height:100%; }
   .boot-white { background:#fff;opacity:0; }
   .boot-brand {

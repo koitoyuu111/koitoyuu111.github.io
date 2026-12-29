@@ -28,13 +28,13 @@ function accessor(id){
   assert.ok(Type&&!v.byteStride)
   return new Type(bytes.buffer,bytes.byteOffset+end+8+(v.byteOffset??0)+(a.byteOffset??0),a.count*(a.type==='VEC3'?3:1))
 }
-const finish={rim:0,steel:1,gold:2,ice:3,clasp_frame:1,clasp_back:0,clasp_strip:7,clasp_fins:6,clasp_leaf:5,clasp_tongue:5,clasp_stop:1,clasp_foot:0,clasp_axle:2,clasp_rivets:2,clasp_ears:1,
-  window_bead:2,window_pads:2,window_knuckle:3,window_arm:3,window_bridge:3,window_face:0,window_inner:1,window_rim:2,hinge_pin:15,hinge_shoes:12,hinge_sleeves:14,
-  hinge_rebate:12,hinge_trim:14,hinge_heads:14,hinge_rearband:12,hinge_badge:12,hinge_serial:15,hinge_pedestal:12,hinge_collars:15,hinge_spring:15,hinge_catch:14,
+const finish={sled_chassis:0,sled_hatch:1,sled_screws:2,sled_pad:0,sled_slide:1,sled_stop:2,window_split:2,window_gussets:2,hinge_recess:12,hinge_light:15,hinge_insert:14,hinge_port:12,hinge_caps:14,hinge_damper:15,hinge_limit:12,sled_frame:0,sled_jaws:1,sled_bus:2,sled_contacts:2,sled_leaf:1,sled_led:3,sled_tie:0,hinge_grip:14,hinge_socket:15,rim:0,steel:1,gold:2,ice:3,clasp_frame:1,clasp_back:0,clasp_strip:7,clasp_fins:6,clasp_leaf:5,clasp_tongue:5,clasp_stop:1,clasp_foot:0,clasp_axle:2,clasp_rivets:2,clasp_ears:1,
+  window_bead:2,window_pads:2,window_knuckle:3,window_arm:3,window_bridge:3,window_face:0,window_inner:1,window_rim:2,hinge_pin:16,hinge_shoes:12,hinge_sleeves:14,
+  hinge_rebate:12,hinge_trim:14,hinge_heads:14,hinge_rearband:12,hinge_badge:12,hinge_pedestal:12,hinge_collars:15,hinge_spring:15,hinge_catch:14,
   window_ribs:2,window_seam:2,window_web:2,hinge_stop:15,hinge_plaque:12,hinge_legend:15,
-  lite_rim:1,lite_lock:2,lite_boss:1,lite_web:0,lite_pin:14,lite_shoe:12,bank_lip:1,lite_catch:15,guide_slot:1,guide_index:3,guide_base:0,guide_catch:1,guide_rails:1,guide_return:2}
-const hub=/^(rim_(bearing|bolts|lock)|steel_(seat|socket|tabs|flex|beads|sockettrim)|gold_(race|collar|ring))$/
-const groupOf=name=>hub.test(name)?'hub':/^lite_(boss|lock)$/.test(name)?'core':/^lite_(pin|catch|shoe)$/.test(name)?'joint':/^(clasp|window|hinge|guide|lite|bank)_/.test(name)?name.split('_')[0]:'tray'
+  lite_rim:1,lite_lock:2,lite_boss:1,lite_web:0,lite_sleeves:14,lite_pin:16,lite_shoe:12,bank_lip:1,lite_catch:15,guide_slot:1,guide_index:3,guide_base:0,guide_catch:1,guide_rails:1,guide_return:2}
+const hub=/^(rim_(bearing|bolts|lock)|steel_(springs|roots|seat|socket|tabs|flex|beads|sockettrim)|gold_(race|collar|ring))$/
+const groupOf=name=>hub.test(name)?'hub':/^lite_(boss|lock)$/.test(name)?'core':/^lite_(pin|catch|shoe|sleeves)$/.test(name)?'joint':/^(sled|clasp|window|hinge|guide|lite|bank)_/.test(name)?name.split('_')[0]:'tray'
 function batch(group){
   const vertices=[],indices=[]
   for(const {name,primitives} of doc.meshes){
@@ -72,7 +72,7 @@ function batch(group){
   console.log(group,vertices.length,'vertices',indices.length/3,'triangles')
   return Buffer.concat([header,planes,faces])
 }
-for(const [file,...groups] of [['shelf','clasp','window','guide','lite','joint','core','bank'],['cartridge','tray','hinge','hub']]){
+for(const [file,...groups] of [['shelf','clasp','window','guide','lite','joint','core','bank','sled'],['cartridge','tray','hinge','hub']]){
   const data=deflateRawSync(Buffer.concat(groups.map(batch)),{level:9})
   writeFileSync(join(here,file+'.bin'),data)
   console.log(file,data.length,'bytes')

@@ -39,10 +39,13 @@ const foot=new Box3().setFromPoints(fixed.filter(v=>v.z<-.034))
 const rail=new Box3(new Vector3(-.673,.488,-.0445),new Vector3(.673,.5,.0265))
 assert.ok(foot.intersectsBox(rail)&&foot.min.y<.488&&foot.max.y>.5,'Saddle misses rail')
 assert.ok(fixed.some(v=>Math.abs(Math.hypot(v.x-latchX,v.y-latchY)-.0032)<.00003),'Missing spring axle')
+const shafts=[]
 for(const mesh of [hinges,joint]){
- const shaft=mesh.vertices.filter(v=>Math.abs(Math.hypot(v.x+.549,v.z-pivotZ)-.006)<.000025)
+ const shaft=mesh.vertices.filter((_,i)=>mesh.tags[i]===16)
+ assert.ok(shaft.every(v=>Math.hypot(v.x+.549,v.z-pivotZ)<.00603))
  for(const side of [-1,1]){
-   const stations=shaft.map(p=>p.y*side)
+   const stations=shaft.map(p=>p.y*side).filter(y=>y>0)
+   shafts.push({side,min:Math.min(...stations),max:Math.max(...stations)})
    assert.ok(stations.some(y=>y>.41)&&stations.some(y=>y>.23&&y<.27),'Incomplete hinge pin')
  }
 }
@@ -50,6 +53,7 @@ const barrel=windowMesh.vertices.filter((v,i)=>windowMesh.tags[i]===3&&v.x<-.544
 assert.ok(barrel.length>20)
 const bore=Math.min(...barrel.map(v=>Math.hypot(v.x+.549,v.z-pivotZ)))
 assert.ok(bore>.00635&&bore<.00645)
+const inner=Math.min(...barrel.map(v=>Math.abs(v.y)))
 const bottom=new Box3().setFromPoints(tray.vertices)
 assert.ok(bottom.min.z<-.04&&bottom.max.z<=.03575)
 assert.ok(new Box3().setFromPoints(hub.vertices).max.z<.045)
@@ -68,6 +72,14 @@ for(const glass of [false,true]){
    const spin=pose.hinge+pose.tilt,c=Math.cos(spin),s=Math.sin(spin)
    const x=pin-pin*Math.cos(pose.hinge)-pivotZ*Math.sin(pose.hinge)
    const z=pivotZ+pin*Math.sin(pose.hinge)-pivotZ*Math.cos(pose.hinge)+pose.cover
+   for(const {min,max,side} of shafts){
+     const tip=side*max-side*pose.pinRetraction
+     assert.ok(min-pose.pinRetraction>.11&&side*tip<.431,'Pin beyond its stops')
+     if(side*tip>=inner){
+       const eccentricity=Math.hypot(x+c*pin+s*pivotZ-pin,z-s*pin+c*pivotZ-pose.base-pivotZ)
+       assert.ok(eccentricity+.00603<bore,'Pin intersects moving knuckle at '+spread)
+     }
+   }
    if(!spread){
      assert.ok(Math.hypot(x+c*pin+s*pivotZ-pin,z-s*pin+c*pivotZ-pivotZ)<1e-8)
    }
@@ -94,6 +106,7 @@ for(const glass of [false,true]){
  for(let i=0;i<=180;i++){
    check(i/180,0)
    check(0,i/180)
+   check(0,1-i/180)
  }
 }
-console.log(tested,'poses OK. Fixed saddle, spring axle, hinge bore, layer order and disc clearance.')
+console.log(tested,'poses OK. Fixed saddle, spring axle, sliding pins, hinge bore, layer order and disc clearance.')

@@ -7,7 +7,12 @@
  let modal:HTMLDialogElement, input:HTMLInputElement, searching=false, glass=false, fx=false, query='', telemetry='', busy=false
  let matches:{title:string,href:string}[]=[]
  let index:any, serial=0
- let quality=0
+ let quality=0,standby=true
+ function toggleStandby(){
+   standby=!standby
+   localStorage.setItem('rhine-standby',standby?'1':'0')
+   window.dispatchEvent(new Event('rhine:standby'))
+ }
  function nextQuality(){
    quality=(quality+1)%grades.length
    localStorage.setItem('rhine-quality',String(quality))
@@ -56,7 +61,7 @@
    const audio=music(),change=()=>playing=!audio.paused
    change()
    audio.addEventListener('play',change);audio.addEventListener('pause',change)
-   sync();quality=grade();fx=localStorage.getItem('rhine-fx')==='1'
+   sync();quality=grade();standby=localStorage.getItem('rhine-standby')!=='0';fx=localStorage.getItem('rhine-fx')==='1'
    const search=()=>open(true),drawer=()=>open(false)
    window.addEventListener('rhine:search',search)
    window.addEventListener('rhine:drawer',drawer)
@@ -70,7 +75,7 @@
    <h2>检索档案</h2>
    <input bind:this={input} bind:value={query} placeholder="输入标题、技术或关键词" aria-label="检索内容" on:input={e=>find(e.currentTarget.value)} on:keydown={e=>{if(e.key==='Enter'&&matches[0])navigate(matches[0].href)}}/>
    <div class="pair search-count"><small aria-live="polite">{query.trim()?'匹配档案':'全部档案'}　{String(matches.length).padStart(2,'0')}</small>{#if matches.length}<small>ENTER ↵ 打开首条</small>{/if}</div>
-   {#each matches as m,i}<a class="hit" href={m.href}><small aria-hidden="true">{String(i+1).padStart(2,'0')}</small><span>{m.title}</span><span>↗</span></a>{:else}<p>暂时没有匹配项。试试芯片型号或更短的关键词。</p>{/each}
+   {#each matches as m,i (m.href)}<a class="hit" style={'--order:'+Math.min(i,9)} href={m.href}><small aria-hidden="true">{String(i+1).padStart(2,'0')}</small><span>{m.title}</span><span>↗</span></a>{:else}<p>暂时没有匹配项。试试芯片型号或更短的关键词。</p>{/each}
   {:else}
    <h2>终端抽屉</h2>
    <a class="profile" href="/posts/about-me/"><img src="/images/avatar.webp" width="48" height="48" alt=""/><div>こいとゆう<br/><small>KOITOYUU &nbsp;/&nbsp; {items.length} RECORDS</small></div></a>
@@ -81,6 +86,7 @@
    <h3>02 &nbsp; / &nbsp; 终端偏好</h3>
    <button class="hit" on:click={()=>{document.getElementById('skin')?.click();sync()}}>光盘材质<span>{glass?'孤星玻璃':'实体纸壳'} ⇄</span></button>
    <button class="hit" on:click={nextQuality}>渲染画质<span>{grades[quality]} ⇄</span></button>
+   <button class="hit" on:click={toggleStandby} aria-pressed={standby}>阵列待机演出<span>{standby?'已开启':'已关闭'}</span></button>
    <button class="hit" on:click={sound} aria-pressed={playing}>环境音 · 星茶会<span>{audioFailed?'点击重试':playing?'播放中':'静音中'}</span></button>
    <button class="hit" on:click={()=>{fx=!fx;localStorage.setItem('rhine-fx',fx?'1':'0');if(fx)window.dispatchEvent(new Event('rhine:click'))}}>机械卡槽音效<span>{fx?'已开启':'已关闭'}</span></button>
    <button class="hit" on:click={()=>{sessionStorage.removeItem('rhine_boot_seen');navigate('/')}}>重播开机演出<span>↻</span></button>
@@ -98,6 +104,13 @@
  @keyframes enter{from{opacity:0;transform:translateX(20px)}}
  dialog::backdrop{background:#171e234a;backdrop-filter:blur(4px)}
  dialog.searching{margin:8vh auto auto;height:auto;max-height:84dvh;width:min(92vw,650px);border:0;border-top:3px solid var(--ink)}
+ button.hit[aria-pressed]:before{content:"";width:22px;height:10px;border:1px solid var(--line);background:linear-gradient(90deg,var(--ink) 0 32%,transparent 32%);transition:transform .17s}
+ button.hit[aria-pressed=true]:before{transform:rotateY(180deg);background:linear-gradient(90deg,#dc902e 0 36%,transparent 36%);box-shadow:inset 0 0 0 1px #dd98394a}
+ button.hit[aria-pressed] span{margin-left:auto}
+ .searching a.hit{border-left:2px solid transparent;padding-inline:8px}
+ .searching a.hit:is(:hover,:focus-visible){border-left-color:var(--accent);background:var(--secondary)}
+ @media(prefers-reduced-motion:no-preference){.searching a.hit{animation:indexRow .25s calc(var(--order)*32ms) backwards}}
+ @keyframes indexRow{from{opacity:0;translate:-10px 0}}
  .terminal-panel{padding:25px 28px;font-size:14px}
  .pair,.hit,.profile{display:flex;align-items:center;justify-content:space-between;gap:12px}
  .profile{justify-content:start;margin-bottom:18px;font-size:18px;font-weight:bold}
