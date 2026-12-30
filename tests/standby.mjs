@@ -32,7 +32,7 @@ try{
  await page.waitForFunction(()=>window.drawCount>0)
  await page.waitForTimeout(1000)
  await page.mouse.move(303,435)
- await page.waitForSelector('#stage[data-locked]+#probe')
+ await page.waitForSelector('#stage[data-locked]')
  await page.waitForFunction(()=>document.querySelector('#number').textContent==='02')
  await page.waitForTimeout(1600)
  await page.screenshot({path:output+'/magnetic-selection.png'})

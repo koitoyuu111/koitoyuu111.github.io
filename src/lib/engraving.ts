@@ -1,5 +1,6 @@
 import * as T from 'three'
 import type {Part} from './carrier'
+import {labMark,transfer} from './opticalInk'
 
 // Mount the fasteners and the Sculta hinge pack in the opaque draw.
 export function fittings(body:Part,hinge:T.BufferGeometry,glass:boolean,lightweight=false){
@@ -70,6 +71,7 @@ export function glassEtching(code:string){
    stroke([[x-13,y],[x+13,y]],.7);stroke([[x,y-13],[x,y+13]],.7)
  }
  const map=new T.CanvasTexture(c)
+ transfer(map,labMark,1484,177,209,120,.96)
  map.colorSpace=T.SRGBColorSpace
  map.anisotropy=4
  return map

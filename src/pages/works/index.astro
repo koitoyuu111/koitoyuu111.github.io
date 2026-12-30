@@ -3,7 +3,7 @@ import { getCollection } from "astro:content";
 import Secondary from "../../components/Secondary.astro";
 import SecondaryProfile from "../../components/SecondaryProfile.astro";
 import SecondaryFilter from "../../components/SecondaryFilter.astro";
-import {projects as equipment} from '../../lib/units'
+import {sealFor} from '../../lib/insignia'
 import projects from "../../components/SecondaryProjects.json";
 const articles = await getCollection("posts", p => !p.data.draft);
 const works = projects.flatMap(project => {
@@ -13,6 +13,10 @@ const works = projects.flatMap(project => {
 ---
 <Secondary section="works" title="工程作品" label="Embedded systems / 项目清单" count={works.length} unit="Projects / 项目">
   <div slot="side" class="record-album">
+    <aside class="project-monitor" hidden>
+      <a class="record-cover"><img alt="" width="300" height="300"/><span></span></a>
+      <strong></strong><p></p><small></small>
+    </aside>
     <SecondaryProfile album>
       <div class="record-label">Release / 最新复盘</div>
       <time>{works.map(w => w.date).sort().at(-1)}</time>
@@ -29,14 +33,14 @@ const works = projects.flatMap(project => {
   </div>
   <div data-pagefind-body>
     {works.map((work,i) => (
-      <div class="record-row record-work" data-record={[work.title, work.summary, ...work.stack].join(" ")}>
+      <div class="record-row record-work" data-project={work.title} data-record={[work.title, work.summary, ...work.stack].join(" ")}>
         <div class="record-work-summary">
           <a href={`/posts/${work.slug}/`} tabindex="-1" aria-hidden="true">
             <span class="asset-no">{String(i+1).padStart(2,"0")}</span>
             <img src={work.image} width="68" height="68" loading="lazy" alt="" />
           </a>
           <div>
-            <small class="equipment">LAB　/　UNIT {String(i+1).padStart(2,"0")}　 ·　{work.date.slice(0,4)}</small><a class="record-name" href={`/posts/${work.slug}/`}>{work.title}</a>
+            <small class="equipment"><i class="emblem" aria-hidden="true" style={'--seal:url('+sealFor(work.slug)+')'}></i>LAB　/　UNIT {String(i+1).padStart(2,"0")}　 ·　{work.date.slice(0,4)}</small><a class="record-name" href={`/posts/${work.slug}/`}>{work.title}</a>
             <details>
               <summary>项目简介</summary>
               <p>{work.summary}</p>
@@ -47,14 +51,50 @@ const works = projects.flatMap(project => {
         <time datetime={work.date}>{work.date.slice(0,7)}</time>
         <div class="record-links">
           <a href={`/posts/${work.slug}/`}>阅读复盘 →</a>
-          {equipment[work.slug]&&<button data-unit={equipment[work.slug]}>3D 检视 ↗</button>}
+          {work.slug==='2026-foc-4310-bldc'&&<a href="/foc/?tab=motor">FOC 实验台 ↗</a>}
           {work.repository && <a href={work.repository} target="_blank" rel="noopener noreferrer">GitHub ↗</a>}
         </div>
       </div>
     ))}
   </div>
 </Secondary>
+<script>
+ document.addEventListener('astro:page-load',()=>{
+   const panel=document.querySelector<HTMLElement>('.project-monitor')
+   if(!panel)return
+   let active:HTMLElement|undefined
+   const cover=panel.querySelector('a')!,img=panel.querySelector('img')!
+   for(const row of document.querySelectorAll<HTMLElement>('[data-project]')){
+     function reveal(){
+       if(active===row||matchMedia('(max-width:850px), (orientation:portrait)').matches)return
+       active=row
+       panel.hidden=false
+       const src=row.querySelector('img')!.src
+       cover.href=row.querySelector('a')!.href
+       img.src=src
+       img.alt=row.dataset.project!
+       panel.querySelector('span')!.textContent='UNIT '+row.querySelector('.asset-no')!.textContent+'   /   '+row.querySelector('time')!.dateTime
+       panel.querySelector('strong')!.textContent=row.dataset.project!
+       panel.querySelector('p')!.textContent=row.querySelector('details p')!.textContent
+       panel.querySelector('small')!.textContent=Array.from(row.querySelectorAll('.record-stack span'),s=>s.textContent).join(' · ')
+       if(!matchMedia('(prefers-reduced-motion:reduce)').matches){
+         panel.getAnimations().forEach(a=>a.cancel())
+         panel.animate([{clipPath:'inset(0 0 90% 0)'},{clipPath:'inset(0)'}],{duration:330,easing:'cubic-bezier(.22,.72,.27,1)'})
+       }
+     }
+     row.onpointerenter=reveal
+     row.addEventListener('focusin',reveal)
+   }
+ })
+</script>
 <style>
+ .project-monitor small{font:11px/1.6 var(--mono);color:var(--accent-text)}
+ .project-monitor .record-cover img{object-fit:contain;background:#0b1421}
+ .project-monitor p{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+ @media(min-width:851px) and (orientation:landscape){
+   .project-monitor:not([hidden])~:global(:not(.record-links)){display:none}
+ }
+ @media(max-width:850px),(orientation:portrait){.project-monitor{display:none}}
  .equipment{display:block;font:10px var(--mono);color:var(--accent-text);letter-spacing:.12em;margin-bottom:6px}
  .record-work-summary>a{box-shadow:0 0 0 1px var(--line),inset 0 0 0 3px var(--panel)}
  .record-row.record-work{transition:box-shadow .18s,background .18s}

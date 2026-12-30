@@ -1,5 +1,7 @@
 import * as T from 'three'
 import type {RecordInfo} from './library'
+import {sealFor} from './insignia'
+import {transfer} from './opticalInk'
 
 // The scan plane is fixed to the viewing rig. The virtual section continues
 // through all five separated meshes, even as the user rotates the model.
@@ -35,7 +37,9 @@ export function stamp(entry:RecordInfo){
  g.font='bold 19px monospace';g.textAlign='center'
  const code=entry.code+'   /   '+entry.date+'   /   REV '+entry.revision.replaceAll('-','')+'   /   '
  g.save()
- for(let i=0;i<code.length;i++){g.fillText(code[i],0,-113);g.rotate(2*Math.PI/(code.length+5))}
+ const step=2*Math.PI/(code.length+5)
+ g.rotate(3*step)
+ for(let i=0;i<code.length;i++){g.fillText(code[i],0,-113);g.rotate(step)}
  g.restore()
  g.globalAlpha=.65
  for(let i=0;i<120;i++){line(0,469,0,i%10?474:483);g.rotate(Math.PI/60)}
@@ -61,6 +65,7 @@ export function stamp(entry:RecordInfo){
    g.rotate(Math.PI*2/n)
  }
  const texture=new T.CanvasTexture(c)
+ transfer(texture,sealFor(entry.slug),512,395,55,37)
  texture.anisotropy=4
  return texture
 }

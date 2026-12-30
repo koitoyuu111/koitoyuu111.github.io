@@ -1,3 +1,5 @@
+import {formulaLens,archiveStamp} from '../lib/readingLens'
+import '../styles/readingLens.css'
 import { Fancybox } from "@fancyapps/ui";
 import "@fancyapps/ui/dist/fancybox/fancybox.css";
 
@@ -73,6 +75,8 @@ function mountLikes(article: HTMLElement, signal: AbortSignal) {
       if (heart.getAttribute("aria-pressed") === "true") localStorage.removeItem(key);
       else localStorage.setItem(key, "1");
       refresh();
+      if(heart.ariaPressed==="true")archiveStamp(heart,signal);
+      else document.querySelector(".archive-receipt")?.remove();
     } catch {
       heart.title = "本地保存失败";
     }
@@ -141,6 +145,7 @@ function mount() {
   const controller = new AbortController();
   const {signal} = controller;
   mountLikes(article, signal);
+  formulaLens(article,signal);
   const first = article.querySelector<HTMLButtonElement>("[data-record-mode]")!;
   const mobile = window.matchMedia("(max-width:767px), (orientation:portrait)");
   const syncMode = () => {
@@ -161,7 +166,8 @@ function mount() {
 
   const share = article.querySelector<HTMLButtonElement>("[data-share]")!;
   share.onclick = async () => {
-    const address = location.origin + location.pathname;
+    const hash=reader.scrollTop>100?toc.querySelector<HTMLAnchorElement>('a[data-current]')?.hash:''
+    const address = location.origin + location.pathname+(hash||'');
     try {
       await navigator.clipboard.writeText(address);
       share.textContent = "链接已复制 ✓";
@@ -198,12 +204,36 @@ function mount() {
   const tabs = Array.from(article.querySelectorAll<HTMLAnchorElement>(".record-tabs a"));
   const headings = links.map(link => document.getElementById(decodeURIComponent(link.hash.slice(1))));
   const project = article.querySelector<HTMLElement>("#project")!;
+  const ruler=document.querySelector<HTMLElement>('.margin-scale')
+  ruler?.removeAttribute('aria-hidden')
+  const ticks=new Map<number,HTMLAnchorElement>()
+  headings.forEach((h,i)=>{
+    if(!ruler||!h||h.tagName==='H3')return
+    const tick=document.createElement('a')
+    tick.href=links[i].hash
+    tick.className='chapter-tick'
+    tick.ariaLabel=h.textContent?.trim()||'章节 '+(i+1)
+    ticks.set(i,tick)
+    ruler.append(tick)
+  })
   let positions:{top:number,index:number}[]=[]
   let last=-1
   function measure(){
     const offset=reader!.scrollTop-reader!.getBoundingClientRect().top
     positions=headings.flatMap((heading,index)=>heading?[{index,top:heading.getBoundingClientRect().top+offset}]:[])
       .sort((a,b)=>a.top-b.top)
+    const max=reader!.scrollHeight||1,height=ruler?.clientHeight||0
+    let lastTick=-12
+    for(const {index,top} of positions){
+      const tick=ticks.get(index)
+      if(!tick)continue
+      const ratio=Math.min(1,Math.max(0,top/max))
+      tick.hidden=ratio*height-lastTick<11
+      if(!tick.hidden){
+        lastTick=ratio*height
+        tick.style.top=ratio*100+'%'
+      }
+    }
     highlight()
   }
   function highlight(){
@@ -223,7 +253,11 @@ function mount() {
     }
     if(last===active||!links[active])return
     last=active
+    for(const [i,tick] of ticks)if(i===active)tick.ariaCurrent="location";else tick.removeAttribute("aria-current")
     const current = links[active];
+    const section=headings[active]?.textContent?.trim()||''
+    article!.dataset.chapter=section
+    window.dispatchEvent(new CustomEvent('rhine:chapter',{detail:section}))
     for (const a of links) a.toggleAttribute("data-current", a === current);
     const tab = current.hash === "#project" ? 1 : current.hash === "#license" ? 2 : 0;
     tabs.forEach((a, i) => {

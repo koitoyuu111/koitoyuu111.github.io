@@ -3,7 +3,8 @@
 export function positionMarker(node:HTMLElement,x:number,y:number,w:number,h:number){
  const panel=node.querySelector('div')!
  const path=node.querySelector('path')!
- const width=174,height=72
+ // Reserve space before the delayed abstract appears, even at low frame rates.
+ const width=174,height=w<960||h<560?76:132
  if(x<0||x>w||y<0||y>h){node.hidden=true;return}
  const zones=Array.from(document.querySelectorAll<HTMLElement>('.record,.file-register,.rack-rows,.counter,#pure,.mast>*,.archive-link'))
    .map(el=>el.getBoundingClientRect()).filter(r=>r.width&&r.height)

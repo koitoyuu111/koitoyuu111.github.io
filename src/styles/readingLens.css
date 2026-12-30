@@ -1,0 +1,23 @@
+.formula-lens{width:min(92vw,960px);max-height:85vh;padding:0;color:var(--ink);background:var(--panel);border:1px solid var(--line);margin:auto}
+.formula-lens::backdrop{background:#06101dc2}
+.formula-lens header{display:flex;gap:10px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);font:13px var(--mono)}
+.formula-lens button{border:1px solid var(--line);padding:8px 12px}
+.formula-lens header button:first-child{margin-left:auto}
+.formula-lens>div{overflow:auto;padding:36px 20px;max-height:66vh;text-align:center}
+.formula-lens .katex-display{width:max-content;min-width:100%;margin:0}
+.article-record [aria-haspopup=dialog]:is(.katex,.katex-display):is(:hover,:focus-visible){outline:1px dashed var(--accent-text);outline-offset:3px}
+.archive-receipt{position:fixed;z-index:55;right:4vw;top:calc(var(--mast) + 15px);padding:11px 16px;color:#ffd195;background:#111e2e;border:1px solid #bf9254;font:13px var(--mono)}
+.archive-receipt i{display:inline-block;width:15px;height:15px;border-radius:50%;margin-left:12px;vertical-align:middle;background:radial-gradient(circle,#111e2e 19%,transparent 22%),conic-gradient(#fff,#91acbc,#cf9055,#fff)}
+.margin-scale .chapter-tick{pointer-events:auto;position:absolute;right:0;width:19px;height:10px;translate:0 -50%;border:0;background:linear-gradient(currentColor,currentColor) right center/12px 1px no-repeat}
+.margin-scale .chapter-tick:is(:hover,:focus-visible,[aria-current]){color:var(--accent-text);background-size:100% 3px}
+.margin-scale .chapter-tick:is(:hover,:focus-visible)::before{content:attr(aria-label);position:absolute;right:21px;top:0;background:var(--panel);border:1px solid var(--line);padding:5px;width:max-content;max-width:30vw;font-size:12px}
+.strip .margin-scale{opacity:.86}
+article .ec-line.copy-range{background:#dfa64f29;box-shadow:inset 2px 0 #efb961}
+@media(prefers-reduced-motion:no-preference){
+ .formula-lens[open]{animation:lens-out .23s ease-out both}
+ .archive-receipt{animation:stamp-lock .26s .42s ease-out}
+ .ec-line.copy-range{animation:line-pick .46s var(--delay) backwards}
+ @keyframes stamp-lock{40%{rotate:-2deg;scale:1.04}}
+ @keyframes lens-out{from{opacity:0;scale:.96}}
+ @keyframes line-pick{from{background:#f1ba5466}}
+}

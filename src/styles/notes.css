@@ -1,0 +1,30 @@
+.study-links,.note-actions,.line-tools{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
+.study-links{margin:15px 0;font-size:13px;color:var(--accent-text)}
+.study-links a{border-bottom:1px solid var(--line);padding:5px 0}
+.field-notes summary{font-weight:600;padding:4px 0}
+.field-notes p{margin:7px 0;color:var(--muted)}
+.field-notes ol{padding:0;margin:8px 0}
+.field-notes li button:first-child{min-width:0;flex:1;overflow-wrap:anywhere}
+.field-notes li button:not(:first-child){white-space:nowrap}
+.article-record .note-actions button,.article-record .line-tools button{background:var(--panel);border:1px solid var(--line);padding:5px 9px;color:var(--accent-text);font-size:12px}
+.article-record :is(.note-actions,.line-tools) button:enabled:hover{border-color:var(--accent-text)}
+.article-record :is(.note-actions,.line-tools) button:disabled{opacity:.53}
+.article-record :is(.field-notes select,#note-editor input,#note-editor textarea,.line-tools input){
+ font:inherit;background:var(--panel);color:var(--ink);padding:4px 7px;border:1px solid var(--line);min-width:0;max-width:100%;border-radius:0
+}
+#note-editor{font-size:14px;color:var(--ink);background:var(--panel);padding:22px;border:1px solid var(--line);border-top:3px solid var(--accent);width:min(92vw,480px);max-height:88dvh;overflow:auto}
+#note-editor::backdrop{background:#081220a8}
+#note-editor blockquote{margin:12px 0;max-height:18vh;overflow:auto;border-left:2px solid var(--accent);background:var(--secondary);padding:9px 14px;overflow-wrap:anywhere;white-space:pre-wrap}
+#note-editor label{display:grid;gap:4px;margin:10px 0}
+#note-editor textarea{resize:vertical}
+#note-editor .note-actions{justify-content:flex-end}
+#note-editor [value=save]{color:var(--panel);background:var(--ink)}
+.record-prose .line-tools{margin:18px 0 5px;font:12px var(--mono);color:var(--muted);user-select:none;gap:6px}
+.line-tools input{width:5.6em}
+.line-tools label{display:flex;align-items:center;gap:5px}
+.record-prose .line-tools+.expressive-code{margin-top:0}
+.record-prose .line-tools+figure.frame{margin-top:0}
+.line-tools [role=status]{color:var(--accent-text)}
+@media(pointer:coarse){
+ .field-notes button,.note-actions button,.article-record .line-tools button,.study-links a,.line-tools input{min-height:36px}
+}

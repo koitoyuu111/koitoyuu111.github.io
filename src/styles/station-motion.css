@@ -1,0 +1,23 @@
+#foc-station {position:relative;isolation:isolate}
+.station-nav button {white-space:nowrap}
+.station-wipe {position:absolute;inset:49px 0 0;overflow:hidden;z-index:6;pointer-events:none;color:#bbe5ff;opacity:0;
+ background:linear-gradient(108deg,#081828cc,#122a40a8 54%,#08142266);contain:strict}
+.station-wipe svg {position:absolute;width:min(660px,94%);inset:0;margin:auto;stroke:currentColor;stroke-width:1;fill:none}
+.station-wipe::before {content:"";position:absolute;inset:0 0 0 -50%;width:48%;border-right:1px solid #c7ebff;
+ background:linear-gradient(90deg,transparent,#59c1fe18 80%,#a1e5ff42)}
+.station-wipe.active {animation:station-fade .64s both}
+.station-wipe.active::before {animation:station-slit .57s cubic-bezier(.32,.1,.32,1) both}
+.station-wipe path {display:none}
+[data-tab=learn] .sw-page,[data-tab=files] .sw-file,[data-tab=motor] .sw-motor,[data-tab=scope] .sw-wave,
+[data-tab=serial] .sw-data,[data-tab=sync] .sw-time,[data-tab=principles] .sw-axis {display:block}
+.station-wipe.active path {stroke-dasharray:1;animation:station-draw .46s ease-out both}
+[data-tab=motor] .station-wipe.active svg {animation:station-turn .62s cubic-bezier(.25,.6,.2,1) both}
+.station-wipe[data-from=sync]::before,.station-wipe[data-from=motor]::before {animation-direction:reverse}
+@keyframes station-draw {from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes station-fade {0%{opacity:.54}23%{opacity:1}100%{opacity:0}}
+@keyframes station-slit {to{transform:translateX(320%)}}
+@keyframes station-turn {from{transform:rotate(-60deg) scale(.7)}}
+@media(max-width:1280px){.station-nav a{display:none}.station-nav{justify-content:space-between}}
+@media(max-width:920px){.station-nav button small{display:none}}
+@media(max-width:600px){.station-nav{padding-inline:1vw;gap:0;font-size:clamp(11px,3vw,14px)}.station-nav button{padding-inline:1px}.station-wipe{top:40px}}
+@media(prefers-reduced-motion:reduce){.station-wipe{display:none}}

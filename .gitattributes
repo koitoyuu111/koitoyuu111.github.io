@@ -1,0 +1,3 @@
+public/scope-app/ui/** -text
+public/scope-app/demo.csv -text
+public/scope-app/*.zip binary

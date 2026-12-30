@@ -1,7 +1,9 @@
 import {preferences as localStorage,session as sessionStorage} from './preferences'
+import {rowSeal} from './insignia'
 import {navigate} from 'astro:transitions/client'
 import type { RecordInfo } from './library'
 import {bindWorkbench} from './workbench'
+import {prepareInk} from './opticalInk'
 import type { mountStage } from './stage'
 
 let stage:ReturnType<typeof mountStage>|undefined
@@ -16,6 +18,11 @@ function click(){effect('select')}
 window.addEventListener('rhine:click',click)
 function init(){
  if(boundBody===document.body)return
+ if(location.pathname==='/posts/2026-foc-4310-bldc/'&&new URLSearchParams(location.search).get('unit')==='motor'){
+   const url=new URL('/foc/',location.href)
+   url.search=location.search;url.searchParams.delete('unit');url.searchParams.set('tab','motor')
+   location.replace(url.href);return
+ }
  boundBody=document.body
  cleanup?.abort();cleanup=new AbortController()
  const {signal}=cleanup
@@ -28,6 +35,16 @@ function init(){
  const racks=[{name:'全部档案',id:'all',items:all},...channels.map((c,i)=>({
    name:c.name,id:String(i),items:all.filter(r=>c.ids.includes(r.slug))
  })).filter(r=>r.items.length)]
+ const liked=all.filter(r=>localStorage.getItem('rhine-like:'+r.slug)==='1')
+ if(liked.length){
+   racks.push({name:'我的收藏',id:'liked',items:liked})
+   if(rack){
+     const b=document.createElement('button')
+     b.dataset.rackRow=String(racks.length-1);b.title='我的收藏';b.ariaLabel=b.title
+     document.querySelector('.row-ticks')?.append(b)
+     el('row-number').nextSibling!.textContent=' / '+pad(racks.length)
+   }
+ }
  let row=rack?Math.max(0,racks.findIndex(r=>r.id===category)):0
  let pool=racks[row].items
  const wrap=(i:number,length=pool.length)=>(i%length+length)%length
@@ -39,21 +56,32 @@ function init(){
  const ui=document.querySelector<HTMLElement>('.rack-ui')
  const marker=document.querySelector<HTMLElement>('.disc-marker')
  const lastRow=sessionStorage.getItem('rhine-active-row')
- const backRow=detail?racks.find(r=>r.id===lastRow&&r.items.some(item=>item.slug===body.dataset.slug)):null
+ const backRow=axis?racks.find(r=>r.id===lastRow):detail?racks.find(r=>r.id===lastRow&&r.items.some(item=>item.slug===body.dataset.slug)):null
  const backHref=backRow&&backRow.id!=='all'?'/?collection='+backRow.id:'/'
+ if(axis)document.querySelector<HTMLAnchorElement>('.axis-back')!.href=backHref
  if(detail){
    document.querySelector<HTMLAnchorElement>('.strip a')!.href=backHref
    if(backRow)sessionStorage.setItem('rhine-rack-'+backRow.id,body.dataset.slug!)
  }
+ let previewOrigin:number|undefined
  if(rack)window.addEventListener('rhine:seek',e=>{
    const {hrefs,target}=(e as CustomEvent<{hrefs:string[],target:string}>).detail
    const item=pool.findIndex(r=>r.href===target)
-   if(item>=0&&item!==index)select(item-index)
+   if(item>=0){
+     previewOrigin??=index
+     if(item!==index)select(item-index)
+   }else if(previewOrigin!==undefined){
+     if(index!==previewOrigin)select(previewOrigin-index)
+     previewOrigin=undefined
+   }
    stage?.search(hrefs,item>=0?target:'')
  },{signal})
- const probe=el('probe')
+ const summary=document.createElement('p')
+ marker?.querySelector('div')?.append(summary)
+ let summaryTimer=0
  let markerTimer=0
  function retract(){
+   clearTimeout(summaryTimer)
    if(!marker||marker.hidden)return
    marker.classList.add('retract')
    clearTimeout(markerTimer)
@@ -69,7 +97,7 @@ function init(){
    retract()
    stage?.mark(null);stage?.preview(null)
  }
- signal.addEventListener('abort',()=>{resetHover();clearTimeout(markerTimer);delete host.dataset.probe},{once:true})
+ signal.addEventListener('abort',()=>{resetHover();clearTimeout(markerTimer)},{once:true})
  if(detail){sessionStorage.setItem('rhine_boot_seen','1')}
  const isGlass=()=>document.documentElement.dataset.theme==='glass'
  function sync(){el('skin').querySelector('span')!.textContent=isGlass()?'实体纸壳':'孤星玻璃'}
@@ -89,14 +117,13 @@ function init(){
  function syncVisibility(){
    if(!reader)return
    const scroll=phone.matches&&!body.classList.contains('inspecting')?Math.max(0,reader.scrollTop):0
-   const hidden=body.classList.contains('unit-active')||body.classList.contains('wide')||(phone.matches&&scroll>=host.clientHeight)
+   const hidden=body.classList.contains('wide')||(phone.matches&&scroll>=host.clientHeight)
    if(!hidden&&phone.matches)body.style.setProperty('--model-scroll',scroll+'px')
    if(hiddenDisc!==hidden){
      hiddenDisc=hidden;stage?.sleep(hidden)
      body.classList.toggle('model-hidden',hidden)
    }
  }
- window.addEventListener('rhine:unit',syncVisibility,{signal})
  function progress(){
    if(!reader)return
    syncVisibility()
@@ -128,6 +155,10 @@ function init(){
  function changeRow(delta:number){
    if(!rack||!delta||racks.length<2)return
    resetHover(matchMedia('(prefers-reduced-motion:reduce)').matches?0:800)
+   const seal=el('row-emblem')
+   const old=seal.style.getPropertyValue('--seal')
+   const container=seal.parentElement!
+   container.style.setProperty('--prior-seal',old)
    row=wrap(row+delta,racks.length)
    pool=racks[row].items
    index=locate(remembered())
@@ -152,12 +183,15 @@ function init(){
      }
      index=wrap(index+step)
      const r=pool[index]
-     sessionStorage.setItem('rhine-selection',r.slug)
-     sessionStorage.setItem('rhine-rack-'+racks[row].id,r.slug)
-     sessionStorage.setItem('rhine-active-row',racks[row].id)
+     if(previewOrigin===undefined){
+       sessionStorage.setItem('rhine-selection',r.slug)
+       sessionStorage.setItem('rhine-rack-'+racks[row].id,r.slug)
+       sessionStorage.setItem('rhine-active-row',racks[row].id)
+     }
      if(!step){
        el('row-number').textContent=pad(row+1)
        el('row-name').textContent=racks[row].name
+       el('row-emblem').style.setProperty('--seal','url('+rowSeal(racks[row].id)+')')
        rowControls.forEach((control,i)=>control.setAttribute('aria-pressed',String(row===i)))
      }
      const channel=row?racks[row]:null
@@ -178,7 +212,7 @@ function init(){
      const cover=document.querySelector<HTMLElement>('.backup-art span')
      if(cover)cover.textContent=r.label
      const link=el('inspect') as HTMLAnchorElement
-     link.href=r.href; link.children[0].textContent=r.slug==='foc'?'进入学习站':'抽出光盘阅读'
+     link.href=r.href; link.children[0].textContent=r.slug==='foc'?'进入实验室':'抽出光盘阅读'
      const positions=new Map(pool.map((item,i)=>[item,i]))
      rows.forEach((a,i)=>{
        const position=positions.get(all[i])??-1
@@ -220,8 +254,6 @@ function init(){
      resetHover()
      if(rack&&body.classList.contains('pure'))pure(false)
      body.classList.remove('wide','toc-open')
-     if(probe)probe.hidden=true
-     delete host.dataset.probe
      if(detail)el('wide-btn').textContent='全宽阅读 [F]'
      syncVisibility()
    },{signal})
@@ -259,7 +291,10 @@ function init(){
      }
    }
    if(stage)ready()
-   else import('./stage').then(({mountStage})=>{
+   // Start decoding seals while Three loads. Bound the wait for missing ink.
+   else Promise.all([import('./stage'),Promise.race([
+     prepareInk(all),new Promise(resolve=>setTimeout(resolve,120))
+   ])]).then(([{mountStage}])=>{
      if(signal.aborted)return
      stage=mountStage(host,all);ready()
    }).catch(error=>{console.warn('3D disabled',error);body.classList.add('flat');host.classList.add('no-webgl');status()})
@@ -348,6 +383,14 @@ function init(){
          document.querySelector('dialog[open]'))return
        if(hit!==0)select(hit,true)
        clearTimeout(markerTimer)
+       clearTimeout(summaryTimer)
+       summary.textContent=''
+       const item=pool[index]
+       summaryTimer=window.setTimeout(()=>{
+         if(signal.aborted||hoverSlot!==0||host.clientWidth<960||host.clientHeight<560)return
+         summary.textContent=item.description||item.date+' · '+item.sub
+         stage?.mark(marker)
+       },1550)
        marker.classList.remove('retract','deployed')
        marker.hidden=false
        host.dataset.locked=''
@@ -364,8 +407,6 @@ function init(){
    }
    host.addEventListener('pointerleave',()=>{
      mx=my=-1;stage?.aim(0,0,false);resetHover()
-     if(probe)probe.hidden=true
-     delete host.dataset.probe
    },{signal})
    host.onpointerdown=e=>{
      if(e.button!==0)return
@@ -374,10 +415,6 @@ function init(){
      host.setPointerCapture(e.pointerId);px=x=e.clientX;py=y=e.clientY;moved=false
    }
    host.onpointermove=e=>{
-     if(probe&&e.pointerType==='mouse'&&!phone.matches&&!reduced.matches&&!body.classList.contains('flat')){
-       probe.hidden=false;host.dataset.probe=''
-       probe.style.transform='translate3d('+(e.clientX-22)+'px,'+(e.clientY-22)+'px,0)'
-     }else if(probe){probe.hidden=true;delete host.dataset.probe}
      if(!host.hasPointerCapture(e.pointerId)){
        if(e.pointerType==='mouse'&&!phone.matches&&!axis&&!e.buttons){
          if(annotated)stage?.pointAt(-1,e.clientX,e.clientY)
@@ -392,7 +429,8 @@ function init(){
      }
      if(rack&&e.pointerType==='touch')stage?.tiltTouch((e.clientX-x)/92)
      moved ||= Math.hypot(e.clientX-x,e.clientY-y)>6
-     if(moved&&rack&&hoverSlot!==undefined)resetHover()
+     if(moved&&rack&&e.pointerType==='mouse'&&hoverSlot!==undefined)stage?.grip(e.clientX-x,e.clientY-y)
+     else if(moved&&rack&&hoverSlot!==undefined)resetHover()
      if(detail&&moved){
        stage?.turn(e.clientX-px,e.clientY-py)
        if(body.classList.contains('inspecting')&&el('orbit').getAttribute('aria-pressed')==='true')bench?.sync()
@@ -421,7 +459,7 @@ function init(){
    }
    host.onpointercancel=()=>{stage?.press(false);stage?.tiltTouch(0);resetHover();stage?.reset()}
    host.onpointerup=e=>{
-    if(rack){stage?.press(false);stage?.tiltTouch(0)}
+    if(rack){stage?.press(false);stage?.tiltTouch(0);if(moved)resetHover()}
     if(!host.hasPointerCapture(e.pointerId))return
     if(detail){if(!moved)bench?.pick(e.clientX,e.clientY);stage?.reset();return}
     if(body.classList.contains('pure')){pure(false);return}
@@ -448,6 +486,7 @@ function init(){
  }else stage?.sleep(true)
  if(rack)on('inspect',()=>effect('release'))
  if(axis)for(const [i,link] of lanes.entries()){
+   link.style.setProperty('--lag',(150+62*i)+'ms')
    const highlight=()=>{if(i!==lane)select(i-lane)}
    link.addEventListener('pointerenter',highlight,{signal})
    link.addEventListener('focus',highlight,{signal})
@@ -464,8 +503,9 @@ function init(){
      if(!e.repeat&&(e.key==='Escape'||e.key.toLowerCase()==='v'))el('leave-bench').click()
      return
    }
-   if(e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement)return
+   if(e.target instanceof HTMLInputElement||e.target instanceof HTMLSelectElement||e.target instanceof HTMLTextAreaElement)return
    if(document.querySelector('#boot:not([hidden])')){if(['Escape','Enter',' '].includes(e.key)){e.preventDefault();el('skip')?.click()}return}
+   if(e.key==='?'){e.preventDefault();el('shortcut-help')?.closest('dialog')?.showModal();return}
    if(e.key==='/'||((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k')){e.preventDefault();send('search');return}
    if(e.ctrlKey||e.metaKey||e.altKey)return
    if(e.key==='Escape'){
@@ -497,9 +537,31 @@ function init(){
 // scripts. Bind the return link and Esc before the first visible frame.
 document.addEventListener('astro:after-swap',()=>{
  if(document.body.dataset.view==='detail')init()
+ if(document.body.classList.contains('enter-lab')){
+   const incoming=document.body
+   const entry=incoming.querySelector<HTMLElement>('.station-entry')!
+   const finish=()=>{
+     incoming.classList.remove('enter-lab')
+     incoming.dispatchEvent(new Event('lab:revealed'))
+   }
+   const gate=entry.getAnimations().find(a=>a instanceof CSSAnimation&&a.animationName==='gate')
+   if(!gate){finish();return}
+   entry.addEventListener('pointerdown',()=>gate.cancel(),{once:true})
+   const skip=(e:KeyboardEvent)=>{if(e.key==='Escape'||e.key==='Tab')gate.cancel()}
+   window.addEventListener('keydown',skip)
+   void gate.finished.catch(()=>{}).then(()=>{
+     window.removeEventListener('keydown',skip)
+     finish()
+   })
+ }
 })
 document.addEventListener('astro:page-load',init)
-document.addEventListener('astro:before-swap',()=>{
+document.addEventListener('astro:before-swap',event=>{
+ if(document.body.dataset.view!=='foc'&&event.newDocument.body.dataset.view==='foc'){
+   stage?.sleep(true)
+   if(!matchMedia('(prefers-reduced-motion:reduce)').matches)
+     event.newDocument.body.classList.add('enter-lab')
+ }
  cleanup?.abort()
  boundBody=undefined
 })

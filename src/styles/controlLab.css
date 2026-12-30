@@ -1,0 +1,109 @@
+#control-lab{
+  --ink:#edf5fe;--dim:#b2c4db;--accent-text:#ffca80;--line:#334960;
+  min-width:0;min-height:0;overflow:auto;color-scheme:dark;scrollbar-color:#445c77 #111d2c;
+  color:var(--ink);background:#0d1827;padding:clamp(10px,1.6vw,30px) var(--edge) 16px;
+  font-size:13px;line-height:1.5
+}
+#control-lab :is(button,select){background:#16283e;border:1px solid #435a74;padding:6px 12px;font:inherit;white-space:nowrap;color:inherit}
+#control-lab :is(button:hover,button[aria-pressed=true]){border-color:var(--accent-text);color:var(--accent-text);background:#293344}
+#control-lab button:disabled{opacity:.4}
+#control-lab :is(input,select){min-width:0;accent-color:var(--ice)}
+#control-lab input{flex:1;width:100%;margin:0;cursor:pointer}
+#control-lab :is(small,output,.cl-heading span){color:var(--ice);font:12px/1.5 var(--mono)}
+#control-lab :is(output,.cl-heading span){white-space:nowrap}
+.cl-toolbar,.cl-config label,.cl-angle,.cl-heading,.cl-tabs,.cl-foot{display:flex;align-items:center;gap:10px;min-width:0}
+.cl-toolbar{border-bottom:1px solid var(--line);padding-bottom:14px}
+.cl-tabs{gap:0}
+.cl-tag{color:var(--dim);font-size:12px}
+.cl-tag:before{content:"";display:inline-block;width:5px;height:5px;margin:0 8px 2px;background:var(--amber)}
+.cl-angle{margin-left:auto;flex:0 1 32%;white-space:nowrap}
+.cl-angle output{width:4em;text-align:right}
+.cl-config{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4vw;margin:15px 0;color:var(--dim)}
+.cl-config label{white-space:nowrap}
+.cl-config output{width:4.5em;text-align:right}
+.cl-config [data-gain-row] output{width:6em}
+.cl-config select{flex:1}
+.cl-flow{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:13px}
+#control-lab .cl-flow button{position:relative;text-align:left;padding:9px 12px;min-width:0}
+#control-lab .cl-flow button:not(:last-child):after{content:"";position:absolute;background:linear-gradient(90deg,#415c7a,#80b6e4);height:1px;width:13px;left:calc(100% + 1px);top:50%}
+.cl-flow button span{display:block;font:11px/1.35 var(--mono);margin-top:5px;color:#b9cde4}
+#control-lab .cl-flow small{font-size:10px;color:var(--dim);margin-right:8px}
+#control-lab .cl-flow button[aria-pressed=true]{box-shadow:inset 0 2px var(--amber)}
+.cl-detail,.cl-pair{display:grid;gap:14px;margin-top:14px;grid-template-columns:minmax(0,1.8fr) minmax(295px,1fr)}
+.cl-pair{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:0}
+.cl-chart,.cl-notes{display:flex;flex-direction:column;background:#122136;border:1px solid var(--line);min-width:0}
+.cl-heading,.cl-foot{justify-content:space-between;padding:11px 16px;border-bottom:1px solid var(--line)}
+.cl-heading strong{font-size:15px;font-weight:600}
+#control-lab .cl-heading span{color:var(--amber);font-size:11px}
+.cl-view{display:grid;grid-template-columns:minmax(0,44%) minmax(0,56%);flex:1;min-height:clamp(230px,34dvh,560px);background:radial-gradient(ellipse at 27% 50%,#203955,#0d1929 76%)}
+.cl-pair .cl-view{min-height:clamp(270px,41dvh,600px)}
+.cl-dial,.cl-scope{position:relative;min-width:0;min-height:0}
+.cl-dial{border-right:1px solid var(--line)}
+.cl-dial small{position:absolute;inset:auto 0 9px;text-align:center}
+.cl-view canvas{width:100%;height:100%;position:absolute;inset:0;display:block}
+.cl-scope canvas{touch-action:pan-y;cursor:crosshair}
+.cl-meter{display:flex;justify-content:space-between;border-top:1px solid var(--line)}
+.cl-meter div{padding:10px 1vw;flex:1;white-space:nowrap}
+.cl-meter div+div{border-left:1px solid var(--line)}
+.cl-meter span{display:block;font:clamp(14px,1.3vw,24px)/1.65 var(--mono)}
+.cl-notes p,.cl-comment{margin:12px 16px;color:#c4d5e7}
+.cl-notes pre{font:12px/1.6 var(--mono);overflow-wrap:anywhere;white-space:pre-wrap;margin:0}
+.cl-math{margin-inline:16px!important;color:#a4ddff}
+.cl-code{background:#0b1523;padding:10px 16px;margin:14px 0 0;flex:1}
+#control-lab .cl-code small{display:block;color:#92a9c1;font-size:11px;margin-bottom:6px}
+.cl-foot{border:0;padding-block:9px}
+.cl-caption{margin:13px 0 10px;grid-column:1/-1;color:var(--dim)}
+.cl-assumptions{border-top:1px solid var(--line);color:var(--dim);line-height:1.7}
+.cl-assumptions summary{padding:9px 0;cursor:pointer;color:var(--ice)}
+.cl-assumptions a{display:inline-block;color:var(--ice);margin:0 24px 12px 0}
+@media(min-width:1550px){#control-lab{font-size:15px}.cl-notes pre{font-size:14px}}
+@media(max-width:1080px){
+ #control-lab{font-size:12px;padding-inline:14px}
+ #control-lab .cl-flow button{padding:8px}
+ .cl-config{gap:20px}
+ .cl-detail,.cl-pair{gap:9px}
+ .cl-heading{padding:10px;flex-wrap:wrap}
+ .cl-meter div{padding:8px}
+ .cl-meter span{font-size:13px}
+ #control-lab .cl-flow small{display:none}
+ .cl-toolbar{gap:8px}
+}
+@media(max-width:880px){
+ .cl-detail,.cl-pair{grid-template-columns:minmax(0,1fr)}
+ .cl-config{gap:9px 20px;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .cl-tag{display:none}
+ .cl-angle{flex:1}
+ .cl-view,.cl-pair .cl-view{min-height:265px}
+ .cl-flow{grid-template-columns:repeat(4,minmax(0,1fr));row-gap:7px}
+ #control-lab .cl-flow button:nth-child(4):after{display:none}
+ #control-lab .cl-flow small{display:inline}
+}
+@media(max-width:620px){
+ #control-lab{padding:10px}
+ #control-lab :is(button,select){padding:6px 8px;font-size:12px}
+ .cl-toolbar{flex-wrap:wrap;padding-bottom:8px;gap:6px}
+ .cl-tabs{margin-right:auto}
+ .cl-angle{order:4;flex:0 0 100%;min-height:26px}
+ .cl-config{grid-template-columns:minmax(0,1fr);gap:4px;margin:7px 0}
+ .cl-config label{min-height:24px}
+ .cl-flow{gap:4px}
+ #control-lab .cl-flow button{padding:5px;text-align:center;font-size:11px}
+ #control-lab .cl-flow button:after,#control-lab .cl-flow small{display:none}
+ .cl-flow button span{font-size:10px;margin-top:2px}
+ .cl-view,.cl-pair .cl-view{min-height:192px;grid-template-columns:42% 58%}
+ .cl-detail{margin-top:8px}
+ .cl-heading{padding:7px 10px;gap:4px}
+ .cl-heading strong{font-size:13px}
+ #control-lab .cl-heading span{font-size:10px}
+ .cl-dial small{font-size:10px!important}
+ .cl-meter div{padding:7px 5px}
+ #control-lab .cl-meter small{font-size:10px}
+ .cl-meter span{font-size:12px}
+ .cl-comment{margin:7px 10px}
+}
+@media(prefers-reduced-motion:no-preference){
+ #control-lab:not([hidden]){animation:cl-slide .28s ease-out}
+ #control-lab .cl-flow button{transition:background .18s,border-color .18s}
+ #control-lab .cl-flow button[aria-pressed=true]:after{animation:cl-slide .32s ease both}
+ @keyframes cl-slide{from{opacity:0;transform:translateX(-7px)}}
+}

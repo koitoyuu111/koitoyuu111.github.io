@@ -1,4 +1,3 @@
-import {shuttle} from './labMesh'
 import * as T from 'three'
 import {assemblyPose,pivotX} from './assembly'
 import {lens} from './lens'
@@ -12,6 +11,7 @@ import {grade,preferences} from './preferences'
 import {MotionTrack,RowMotion,glide,liftAt,rackLamp,rackWave} from './rackMotion'
 import {createOptics} from './optics'
 import {spine,disc} from './art'
+import {prepareInk} from './opticalInk'
 import type {RecordInfo} from './library'
 
 const clamp=(x:number)=>Math.min(1,Math.max(0,x))
@@ -20,6 +20,7 @@ const lerp=T.MathUtils.lerp
 const mobile=matchMedia('(max-width:767px),(orientation:portrait)')
 const reduce=matchMedia('(prefers-reduced-motion:reduce)')
 const pitch=.391, yaw=.921, spacing=.20
+const editionTime=1400
 const depth=(glass:boolean)=>glass?1.97:1.14
 function slotMatrix(row:number,slot:number,g:boolean,bottom=0){
  return new T.Matrix4().makeScale(1,1,depth(g)).setPosition(row*1.39,bottom,slot*spacing)
@@ -31,7 +32,17 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
  if(!context)throw new Error('WebGL 2 unavailable')
  const renderer=new T.WebGLRenderer({canvas,context,alpha:true,antialias:true})
  renderer.outputColorSpace=T.SRGBColorSpace
- host.replaceChildren(canvas)
+ const dust=document.createElement('div'),flash=document.createElement('div')
+ dust.className='dust';flash.className='rail-flash'
+ for(let i=0;i<19;i++){
+   const dot=document.createElement('i'),size=1+i%3*.6
+   dot.style.cssText='width:'+size+'px;height:'+size+'px;left:'+(i*37%92)+'%;top:'+(i*67%100)+'%;animation-delay:-'+(i*.71)+'s;animation-duration:'+(8+i%7)+'s'
+   dust.append(dot)
+ }
+ host.replaceChildren(canvas,dust,flash)
+ renderer.info.autoReset=false
+ const crane=new MotionTrack()
+ let gripX=0,gripY=0,rollX=0,rollY=0,swapSign=1,statsTime=0
  const scene=new T.Scene(),cam=new T.OrthographicCamera(-1,1,1,-1,.05,100)
  cam.position.z=24
  cam.layers.enable(1)
@@ -40,16 +51,8 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
  const shelfCapacity=(2*laneRadius+1)*bankSize
  const optics=createOptics(shelfCapacity),grid=new T.Group()
  scene.add(grid)
- let rig:Awaited<ReturnType<typeof shuttle>>|undefined,loadingRig=false
- let hits=new Set<string>(),seeking='',reach=0,carriage=0,grip=0
- function installRig(){
-   if(rig||loadingRig||mobile.matches||reduce.matches||quality===3)return
-   loadingRig=true
-   shuttle().then(asset=>{
-     rig=asset;scene.add(asset.mesh);request()
-   }).catch(()=>{loadingRig=false})
- }
- window.addEventListener('online',()=>{if(view==='rack')installRig()})
+ const hits=new Map<string,number>()
+ let searchTime=-5000
  let pool=all,index=0,offset=0,view='',spin=false,angle=0,dx=0,dy=0,drag=false,zoom=0,high=0
  let theme=+(document.documentElement.dataset.theme==='glass'),wave=-5000,arrival=-5000
  let entered=-5000,frame=0,previous=0,w=0,h=0,asleep=false,first=true
@@ -60,6 +63,7 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
  let guide:ReturnType<typeof assemblyGuide>|undefined,hot=-1,pointerX=-1,pointerY=-1
  // Play the same mechanical sequence in either direction, including when
  // the button is pressed before the previous motion finishes.
+ let outgoing:RecordInfo|undefined
  let lockStart=0,relocking=false,lidOpen=true,expanded=false,unlocking=false
  const door=new MotionTrack(),layers=new MotionTrack(),extraction=new MotionTrack(),transport=new MotionTrack()
  let targetX=0,targetY=0,pan=0,tilt=0,quality=1
@@ -160,6 +164,23 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
      sleeves.needsUpdate=true
    }
  }
+ let inkLoaded=false
+ void prepareInk(all).then(()=>{
+   inkLoaded=true
+   // Atlas tiles are snapshots. Refresh just these tiles once after decode,
+   // preserving their IDs and the existing disc thumbnail sheet.
+   for(const r of all){
+     const id=tiles.get(r.slug)
+     if(id!==undefined)printSpine(r,id)
+   }
+   request()
+ })
+ function printSpine(r:RecordInfo,id:number){
+   const label=spine(r,inkLoaded)
+   brush.drawImage(label.image as HTMLCanvasElement,id*64,0,64,sheet.height)
+   label.dispose()
+   atlas.needsUpdate=true
+ }
  function fillAtlas(){
    const visible=new Set(Array.from({length:capacity},(_,i)=>at(index-slot+i-10)))
    for(const r of all){if(visible.size>=capacity)break;visible.add(r)}
@@ -171,10 +192,7 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
      let id=0
      while(occupied.has(id))id++
      occupied.add(id);tiles.set(r.slug,id)
-     const label=spine(r)
-     brush.drawImage(label.image as HTMLCanvasElement,id*64,0,64,sheet.height)
-     label.dispose()
-     atlas.needsUpdate=true
+     printSpine(r,id)
    }
    if(shelves.has(1))fillPrints()
  }
@@ -255,8 +273,7 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
    if(auto!==!preference)budget.reset()
    auto=!preference
    quality=preference||(mobile.matches?2:1)
-   if(view==='rack')installRig()
-   if(preference===1)post??=lens()
+   if(preference===1||(auto&&quality===1&&budget.enhanced))post??=lens()
    else if(post){post.dispose();post=undefined}
    host.dataset.quality=String(quality)
    const limit=[0,2880000,1764000,921600][quality]
@@ -285,6 +302,7 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
  function render(now:number){
    frame=0
    if(asleep||document.hidden||!w)return
+   renderer.info.reset()
    if(auto&&budget.sample(now,continuous&&!reduce.matches))fit()
    // Damping is analytic. Use actual elapsed time so a slow GPU does not
    // stretch the last few pixels of hover into extra frames at rest.
@@ -307,6 +325,9 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
      opening=.04*glide((age-100)/120)+.56*clamp((age-980)/270)+.15*clamp((age-1250)/95)+.25*clamp((age-1345)/255)
      door.value=opening
    }
+   const swapping=!!outgoing&&age<1050&&!bench&&!drag&&!reduce.matches
+   if(outgoing&&!swapping)outgoing=undefined
+   if(swapping)opening=age<490?1-glide(age/320):glide((age-630)/420)
    const pose=assemblyPose(opening,phase)
    if(choreography&&age>=1600)choreography=false
    const swing=pose.swing
@@ -316,6 +337,7 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
    const resting=view==='rack'&&standbyEnabled&&hasParallax&&!document.querySelector('dialog[open],#boot:not([hidden])')
    if(!resting)clearTimeout(idleTimer)
    const idle=standby(resting?now-quietSince:0)
+   if(host.hasAttribute('data-sweeping')!==(idle.scan>=0))host.toggleAttribute('data-sweeping',idle.scan>=0)
    // Fade out the last camera and softbox offsets on the first input after idle.
    const easingOut=!resting||now-quietSince<3000
    drift=easingOut?approach(drift*100,0,14)/100:idle.pan
@@ -327,7 +349,8 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
    const latch=unlocking&&!bench?glide((age-95)/125)*(1-glide((age-720)/255)):0
    if(!phone||quality===3||reduce.matches)touchTilt=0
    thumb=approach(thumb,touchTilt,15)
-   high=approach(high,top,6)
+   high=clamp(crane.sample(now,reduce.matches))
+   rollX=approach(rollX,gripX,16);rollY=approach(rollY,gripY,16)
    const track=reduce.matches?1:clamp((now-selectTime)/slideTime)
    const cross=travel.update(now,reduce.matches)
    const rowArc=travel.pitch/.116
@@ -347,35 +370,48 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
    const probe=springs.target!==null?glide(dwell/75):0
    offset=transport.sample(now,reduce.matches)
    if(!drag&&!bench){dx=approach(dx,0,7);dy=approach(dy,0,7)}
-   const t=zoom,u=smooth(high)
+   const t=zoom,u=high,arcLift=Math.sin(Math.PI*u)
+   const docking=smooth(u/.68)
+   flash.style.opacity=String(Math.max(0,1-Math.abs(u-.71)*6)*.86)
+   flash.style.translate=(u-.71)*360+'% 0'
+   const hideDust=phone||quality!==1||!theme||reduce.matches||asleep||view==='axis'||!standbyEnabled||!!bench
+   if(dust.hidden!==hideDust)dust.hidden=hideDust
    const start=reduce.matches||view!=='rack'||phone?1:clamp((now-arrival)/720)
-   const moving=!reduce.matches&&(now-wave)<550
-   const beam=opening>0&&opening<1?opening:phase>0&&phase<1?phase:goal&&!phone&&age<700?age/700:cross<1?cross:track<1?track:moving?clamp((now-wave)/550):start
-   const rayPhase=sweep>=0?sweep:beam
+   const moving=!reduce.matches&&(now-wave)<editionTime
+   const edition=moving?lerp(1-theme,theme,clamp((now-wave)/editionTime)):theme
+   const searchAge=reduce.matches?Infinity:now-searchTime
+   const finding=hits.size>0&&searchAge<860&&view==='rack'
+   const beam=opening>0&&opening<1?opening:phase>0&&phase<1?phase:goal&&!phone&&age<700?age/700:cross<1?cross:track<1?track:moving?edition:start
+   const rayPhase=finding?searchAge/860:crane.active?high:sweep>=0?sweep:beam
    optics.keyLight.set(lerp(-.36,1.15,rayPhase),Math.sin(rayPhase*Math.PI),hover+.35*idle.led)
    optics.pointer.set(pan+.13*fill,tilt,glow+.28*Math.abs(fill),sweep)
+   // The damped head lags the pointer. Stretch the reflection between
+   // them during fast sweeps without adding a wake-up timer at rest.
+   optics.probeSlip.set(px-pan,py-tilt).clampLength(0,.35)
    optics.instrument.set(probe,poised,idle.led,travel.intensity)
-   const skin=(delay:number)=>moving&&(now-wave)<delay?1-theme:theme
-   const raise=(delay:number)=>moving?.051*Math.sin(Math.PI*clamp((now-wave-delay+76)/152)):0
+   // One reversible wavefront drives both the lift and the material swap.
+   const front=edition*750-80
+   const skin=(delay:number)=>+(front>=delay*1.4)
+   const raise=(delay:number)=>moving?.051*Math.sin(Math.PI*clamp((front-delay*1.4+80)/160)):0
    const roll=(i:number)=>start===1?0:-.17*(1-smooth((start-.014*(i+9))/.55))
-   const shelfWidth=lerp(1-.068*rowArc,w/13.9,u)
+   const shelfWidth=lerp(1-.068*rowArc,w/13.9,u)*(1-.086*arcLift)
    const parallax=(1-u)*(1-t)
-   grid.rotation.set(pitch+u*.365+travel.pitch,yaw+u*.269+travel.yaw,0)
+   grid.rotation.set(pitch+u*.365+travel.pitch,yaw+u*.269+travel.yaw,.038*arcLift)
    if((view==='rack'||unlocking)&&!phone){
      const blur=quality===3||post?0:(theme?1.55:2.1)+rowArc*1.45+hover*.48+.42*glimpse+3*glide((t-.14)/.72)
      host.style.setProperty('--rack-focus',blur.toFixed(2)+'px')
    }
    grid.scale.setScalar(shelfWidth)
-   grid.position.set((-w*.309+.675*Math.cos(yaw))*(1-u),
-     (.09*h-.5*Math.cos(pitch)+.675*Math.sin(yaw)*Math.sin(pitch))*(1-u)-t*h*2.5,-t*2)
+   grid.position.set((-w*.309+.675*Math.cos(yaw))*(1-docking)+.028*w*arcLift,
+     (.09*h-.5*Math.cos(pitch)+.675*Math.sin(yaw)*Math.sin(pitch))*(1-docking)-.32*shelfWidth*docking+.07*h*arcLift-t*h*2.5,-t*2)
    // Cull against the stable rig, with a margin for pointer parallax.
    grid.updateMatrix()
    const stable=stableMatrix.copy(grid.matrix)
    grid.rotation.x-=.012*tilt*parallax
    grid.rotation.y+=(.017*pan+drift)*parallax
-   grid.visible=t<.86&&!phone&&u<.62
+   grid.visible=t<.86&&!phone&&u<.71
    for(const bank of overview.values())bank.visible=false
-   if(!phone&&u>=.62){
+   if(!phone&&u>=.71){
      const k=skin(205)
      let bank=overview.get(k)
      if(!bank){
@@ -388,7 +424,7 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
      }
      bank.visible=true;bank.rotation.copy(grid.rotation)
      bank.scale.setScalar(shelfWidth)
-     bank.position.set(0,-.32*shelfWidth+raise(205),0)
+     bank.position.copy(grid.position);bank.position.y+=raise(205)
      bank.userData.cull(w,h)
    }
    slots.length=0
@@ -473,7 +509,10 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
          const base=bankLevel(travel.shift,dist)
          const y=unlocking&&selected?carryHeight:base+lift+pass+raise(delay)+roll(i)+ripple
          const calibration=start===1?0:.71*Math.exp(-.5*Math.pow((i+8-start*26)/1.55,2))
-         const light=(hits.has(at(index+i-slot).href)?.85:0)+calibration+(1-smooth(Math.abs(delta)/3.4))*(.45+.29*glimpse+.12*hover)+.92*rackLamp(i,0,travel)
+         const rank=hits.get(at(index+i-slot).href)
+         const ping=(searchAge-62*Math.min(6,rank??0))/440
+         const match=rank===undefined?0:.74*smooth(ping*2.4)+.54*Math.sin(Math.PI*clamp(ping))
+         const light=match+calibration+(1-smooth(Math.abs(delta)/3.4))*(.45+.29*glimpse+.12*hover)+.92*rackLamp(i,0,travel)
            +(springs.target===i?.36*probe:0)+.18*lift+.16*idle.led*Number(selected)
          const rowX=travel.shift*1.39
          const z=dist*spacing
@@ -483,7 +522,7 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
            raised.scale.z=zScale
            raised.position.set(rowX,y,z)
            const lean=unlocking?carryTilt:marker?poised*(.028+.014*pan):lastTilt*hover
-           raised.rotation.set(0,-.009*poised,-lean)
+           raised.rotation.set(rollY*.085,-.009*poised+rollX*.108,-lean-rollX*.036)
            const turntable=unlocking?carrySpin:marker?-poised*.075*glide((dwell-490)/610)+idleSpin:lastSpin*hover
            raised.getObjectByName('disc')!.rotation.z=turntable
            if(!t)lastRaised=y
@@ -531,7 +570,8 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
        ledge.scale.setScalar(Math.min(w*.373,h*.58))
        ledge.position.set(-w*.25,-h*(.31+1-t)-.5*ledge.scale.y,-2)
      }
-     const [s,d]=art(at(index))
+     const displayed=outgoing&&age<490?outgoing:at(index)
+     const [s,d]=art(displayed)
      if(spin&&!drag&&view==='detail')angle-=Math.min(.14,elapsed)*.114
      rotated.set(0,unlocking?carryHeight:height(slot)-dip(slot),slot*spacing).applyEuler(grid.rotation).add(grid.position);rotated.y+=t*h*2.5
      const closedScale=phone?Math.min(w*.60,h*(view==='detail'?.81:.64)):Math.min(w*.354,h*.527)
@@ -543,7 +583,7 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
      const projected=scale*canvas.height/h
      const lite=quality===3||(phone&&view==='rack')||(!bench&&projected<105&&!guide&&!expanded)
      focus.userData.install(lite?optics.basic[k]:hardware[k])
-     focus.userData.setArtwork(s,d,at(index))
+     focus.userData.setArtwork(s,d,displayed)
      const shadowDepth=focus.userData.separate(pose)
      focus.userData.unlock(Math.max(latch,pose.latch))
      focus.userData.reveal(relocking?1:smooth((age-165)/525))
@@ -557,6 +597,14 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
        lerp(rotated.y,phone?(view==='detail'?0:-.087*h):.012*h,t)+arc*.40+raise(140)+.028*settle,lerp(rotated.z,1,t))
      focus.scale.setScalar(lerp(1,scale,t)*(1+.04*follow))
      focus.position.x+=.045*follow
+     if(swapping){
+       const leaving=age<490
+       const away=leaving?glide((age-145)/345):glide((820-age)/330)
+       focus.position.y-=away*h*1.21
+       focus.position.x+=away*w*swapSign*(leaving?-.24:.24)
+       focus.position.z-=away*.48
+       focus.userData.unlock?.(Math.sin(Math.PI*clamp(age/330)))
+     }
      if((unlocking||relocking)&&!phone)focus.position.x-=.125*rackRelease
      const turn=(unlocking||relocking)&&!phone?smooth((mechanicalTime-720)/260):smooth((zoom-.58)/.42)
      const easeOut=arc*(2*t-1)
@@ -594,43 +642,10 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
        guide.update(focus,cam,phone,hot,pointerX,pointerY,pivotX(!!k),!!bench,bench?.selected)
      }else focus.userData.highlight(-1)
    }
-   // A moving bridge only lowers its gripper once the carriage is aligned.
-   // During handoff follow the actual cassette transform, including its tilt.
-   let tracking=false
-   if(rig){
-     const {mesh,travel:joint}=rig
-     const handoff=(unlocking||relocking)&&t<.36&&(unlocking?age<820:age<lockStart+160)
-     const patrol=idle.scan>=0&&!marker&&!handoff
-     const wanted=!phone&&!reduce.matches&&quality!==3&&u<.01&&
-       (handoff||view==='rack'&&t===0&&(marker||seeking||patrol||start<.96))
-     const aim=patrol?lerp(-1.7,2.4,idle.scan):start<1?lerp(-1.7,0,smooth(start)):slot*spacing
-     const goal=wanted?1:0
-     reach=approach(reach,goal,handoff?27:12)
-     carriage=approach(carriage,aim,handoff?42:15)
-     const clamped=!!(handoff||marker||seeking)&&!!wanted&&!patrol&&cross===1&&(handoff||Math.abs(offset)<.045)&&Math.abs(aim-carriage)<.018
-     grip=approach(grip,clamped?1:0,handoff?35:19)
-     mesh.visible=reach>0&&!phone&&(t===0||handoff)&&u<.12
-     if(mesh.visible){
-       mesh.rotation.copy(grid.rotation)
-       mesh.position.copy(grid.position)
-       const level=1.37+(1-reach)*1.35
-       const top=slots.find(s=>s.pos===slot)
-       const y=(top?.y??carryHeight)+.54
-       const down=lerp(.16,level-y,grip)
-       mesh.translateX(-.29);mesh.translateY(level)
-       joint.set(carriage,down,lerp(.128,.046*depth(!!theme)+.015,grip),grip)
-       if(t>0&&activeFocus&&handoff){
-         activeFocus.updateWorldMatrix(true,false)
-         anchor.set(-.29,.54,0).applyMatrix4(activeFocus.matrixWorld)
-         mesh.rotation.copy(activeFocus.rotation)
-         mesh.position.copy(anchor);mesh.translateY(down+1.7*smooth((t-.14)/.22));mesh.translateZ(-carriage)
-       }
-     }
-     tracking=reach!==goal||mesh.visible&&(carriage!==aim||grip!==Number(clamped))
-   }
    optics.setLiveGlass(quality===1&&(theme===1||moving))
    if(post&&view!=='axis'){
      let plane=optics.focusDepth.value
+
      if(t>0&&activeFocus){
        const subject=activeFocus.userData.parts[bench&&bench.selected>=0?bench.selected:3]
        anchor.copy(subject.position).multiply(activeFocus.scale).applyEuler(activeFocus.rotation).add(activeFocus.position)
@@ -638,7 +653,18 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
      }
      post.render(renderer,scene,cam,plane,bench?.selected===-1?0:lerp(1,.46,t)+rowArc*.36,!!theme)
    }else renderer.render(scene,cam)
-   continuous=!!(tracking||scanning||(easingOut&&(drift||fill))||thumb!==touchTilt||bench?.active||door.active||springs.active||glow!==lightGoal||!!marker&&dwell>0&&dwell<1120||layers.active||extraction.active||transport.active||pan!==px||tilt!==py||(relocking&&age<lockStart+420)||(unlocking&&age<1600)||track<1||cross<1||hover!==Number(!!marker)||(age<700&&goal)||zoom!==goal||high!==top||moving||start!==1||offset!==0||(!drag&&(dx||dy)))
+   continuous=!!(crane.active||rollX!==gripX||rollY!==gripY||swapping||scanning||(easingOut&&(drift||fill))||thumb!==touchTilt||bench?.active||door.active||springs.active||glow!==lightGoal||!!marker&&dwell>0&&dwell<1120||layers.active||extraction.active||transport.active||pan!==px||tilt!==py||(relocking&&age<lockStart+420)||(unlocking&&age<1600)||track<1||cross<1||hover!==Number(!!marker)||(age<700&&goal)||zoom!==goal||high!==top||moving||start!==1||offset!==0||(!drag&&(dx||dy)))
+   continuous ||= finding
+   if(now-statsTime>500||!continuous){
+     statsTime=now
+     const mem=renderer.info.memory,calls=renderer.info.render.calls
+     const pixels=canvas.width*canvas.height
+     const estimate=Math.round(pixels*(8+(post?40.25:0))/1048576)
+     host.dataset.renderStats=['光盘阵列',canvas.width+' × '+canvas.height,calls+' 次绘制',mem.textures+' 纹理',mem.geometries+' 几何体',
+       '色深缓冲约 '+estimate+' MiB',post&&view!=='axis'?'景深开启':'标准光学',
+       auto&&budget.average?budget.average.toFixed(1)+' ms/帧（采样）':''].filter(Boolean).join(' · ')
+     if(document.querySelector('dialog[open]'))window.dispatchEvent(new Event('rhine:graphics'))
+   }
    if(continuous)request()
    else if(resting){
      clearTimeout(idleTimer)
@@ -653,10 +679,16 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
  function activate(v:string,items:RecordInfo[],n:number,rows:typeof lanes,row:number){
    if(v==='rack'||v==='axis'){lanes=rows;laneIndex=row}
    const sameDisc=at(index)?.slug===items[n]?.slug
+   outgoing=v==='detail'&&view==='detail'&&!sameDisc&&!reduce.matches?at(index):undefined
+   if(outgoing){
+     const forward=(n-items.findIndex(r=>r.slug===outgoing?.slug)+items.length)%items.length
+     swapSign=forward>items.length/2?-1:1
+   }
+   gripX=gripY=rollX=rollY=0
    const extracting=view==='rack'&&v==='detail'&&sameDisc
    const returning=view==='detail'&&v==='rack'&&sameDisc
    // Preserve the exact hovered slot and the filtered atlas while extracting.
-   if(!extracting&&!returning)slot=0
+   if(!extracting&&!returning&&!(v==='axis'||(view==='axis'&&v==='rack'&&sameDisc)))slot=0
    if(!extracting){pool=items;index=n}
    carryHeight=extracting?lastRaised:height(slot)-dip(slot)
    carryTilt=extracting?lastTilt*hover:0
@@ -678,12 +710,14 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
    springs.reset();pointing=false;quietSince=previous;clearTimeout(idleTimer)
    if(returning)layers.to(0,previous,375)
    else layers.snap(0)
-   hits.clear();seeking=''
+   hits.clear()
    view=v;offset=slide=0;dx=dy=0;drag=false
    targetX=targetY=0
    if(v!=='detail')spin=false
    transport.snap(0)
    oldSlot=slot;travel.reset();selectTime=-5000;marker=null;hover=0
+   if(first)crane.snap(+(v==='axis'))
+   else if(crane.target!==+(v==='axis'))crane.to(+(v==='axis'),previous,v==='axis'?1200:1040)
    if(first){
      extraction.snap(focusGoal());high=+(v==='axis');first=false
    }else if(extraction.target!==focusGoal()){
@@ -721,7 +755,14 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
  canvas.addEventListener('webglcontextrestored',()=>{optics.sun.invalidate();request()})
  return {activate,pick,
    search(hrefs:string[],target:string){
-     hits=new Set(hrefs);seeking=target;request()
+     // Moving between results retains the illumination of existing hits.
+     if(hrefs.length!==hits.size||hrefs.some((url,i)=>hits.get(url)!==i)){
+       hits.clear()
+       hrefs.forEach((url,i)=>hits.set(url,i))
+       searchTime=performance.now()
+     }
+     if(target&&!hits.has(target))hits.set(target,0)
+     request()
    },
    workshop(progress?: (value:number)=>void){
      bench=progress?new Inspection(host,request):undefined
@@ -760,7 +801,12 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
      if(host.dataset.hardware!=='fallback'||loading[theme])return
      attempts[theme]=0;void loadDetail()
    },
+   grip(x:number,y:number){
+     if(reduce.matches||quality===3||mobile.matches)return
+     gripX=Math.tanh(x/85);gripY=Math.tanh(y/76);request()
+   },
    press(value:boolean){
+     if(!value){gripX=gripY=0;request()}
      if(view!=='rack'||reduce.matches||mobile.matches)return
      springs.hold(value,performance.now(),slot);request()
    },
@@ -772,7 +818,7 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
      touchSlot(hit)
    },
    mark(node:HTMLElement|null){
-     if(marker===node)return
+     if(marker===node){if(node)request();return}
      marker=node;if(!node)touchSlot(null);previous=performance.now();request()
    },
    select(n:number,step:number,inPlace=false){
@@ -810,14 +856,18 @@ export function mountStage(host:HTMLElement,all:RecordInfo[]){
      fillAtlas();request()
    },
    theme(){
-     theme=+(document.documentElement.dataset.theme==='glass')
+     const next=+(document.documentElement.dataset.theme==='glass')
+     if(next===theme)return
+     const now=performance.now()
+     wave=now-(reduce.matches?0:editionTime*(1-clamp((now-wave)/editionTime)))
+     theme=next
      clearTimeout(retryTimer);retryTimer=0
      if(view==='detail')void loadDetail()
-     wave=performance.now();request()
+     request()
    },
    sleep(value:boolean){
      asleep=value
-     if(value){clearTimeout(idleTimer);clearTimeout(spinTimer);cancelAnimationFrame(frame);frame=0}
+     if(value){dust.hidden=true;clearTimeout(idleTimer);clearTimeout(spinTimer);cancelAnimationFrame(frame);frame=0}
      else{previous=performance.now();request()}
    },
    aim(x:number,y:number,inside=true){

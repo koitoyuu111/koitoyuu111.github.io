@@ -79,7 +79,7 @@ const photos: Photo[] = [
   <div class="record-photos" data-pagefind-body>
     {photos.map((photo, index) => (
       <a href={photo.src} id={`photo-${index}`} data-fancybox="gallery" data-caption={photo.title + " · " + photo.desc}>
-        <div><img src={photo.src} alt={photo.desc} width="560" height="420" loading="lazy" /></div>
+        <div><img src={photo.src} alt={photo.desc} width="560" height="420" loading="lazy" /><small class="film-meta"></small></div>
         <span class="record-label">{String(index + 1).padStart(2, "0")} / {photo.title}</span>
         <strong>{photo.desc}</strong>
       </a>
@@ -93,6 +93,16 @@ const photos: Photo[] = [
     const grid = document.querySelector<HTMLElement>(".record-photos");
     if (!grid || grid.dataset.bound) return;
     grid.dataset.bound = "true";
+    for(const img of grid.querySelectorAll('img')){
+      const show=()=>{
+        if(!img.naturalWidth)return
+        const info=img.naturalWidth+' × '+img.naturalHeight+' PX   /   '+img.src.split('.').pop()?.toUpperCase()
+        img.nextElementSibling!.textContent=info
+        img.closest('a')!.dataset.caption+='   ·   '+info
+      }
+      if(img.complete)show()
+      else img.addEventListener('load',show,{once:true})
+    }
     Fancybox.bind(grid, '[data-fancybox="gallery"]', { Carousel: { Zoomable: { Panzoom: { wheelAction: PanzoomAction.Zoom } } } });
     document.addEventListener("astro:before-swap", () => {
       Fancybox.unbind(grid);
@@ -103,3 +113,12 @@ const photos: Photo[] = [
   document.addEventListener("astro:page-load", mountGallery);
   mountGallery();
 </script>
+<style>
+ .record-photos a>div{position:relative}
+ .film-meta{position:absolute;bottom:0;right:0;background:#081420df;color:#d3e8fc;font:10px/1.5 var(--mono);padding:4px 7px;border-left:2px solid #fab960}
+ .film-meta:empty{display:none}
+ @media(prefers-reduced-motion:no-preference){
+  .record-photos a>div::after{content:"";pointer-events:none;position:absolute;inset:0;transform:translateX(-101%);background:linear-gradient(110deg,transparent 30%,#e0f5ff2e,transparent 67%)}
+  .record-photos a:is(:hover,:focus-visible)>div::after{transform:translateX(101%);transition:transform .65s}
+ }
+</style>

@@ -1,0 +1,101 @@
+<section id="serial-console" hidden aria-label="Koitoyuu Scope 简易串口">
+  <div class="serial-head">
+    <strong>Koitoyuu Scope <small>串口简易版 · 功能不全</small></strong>
+    <span id="serial-state" role="status">未连接</span>
+    <button id="serial-back">离线 CSV ↗</button>
+    <a href="/scope-app/Koitoyuu-Scope-3.9.1-windows-x64.zip" download data-astro-reload>完整版 ↓</a>
+  </div>
+  <div class="serial-tools">
+    <select aria-label="串口协议" id="serial-mode">
+      <option value="4310">4310 · JustFloat</option>
+      <option value="terminal">通用串口 · 文本 / HEX</option>
+    </select>
+    <select aria-label="波特率" id="serial-baud">
+      {[9600,19200,38400,57600,115200,230400,460800,921600,1000000,1500000,2000000].map(v=><option selected={v===2000000} value={v}>{v}</option>)}
+    </select>
+    <small>8N1</small>
+    <button id="serial-connect" disabled>选择串口并连接</button>
+    <button id="serial-query" disabled>读取板端状态</button>
+    <button id="serial-hold" disabled>冻结显示</button>
+    <button id="serial-trigger" disabled>触发录波</button>
+    <button id="serial-clear">清空</button>
+    <button id="serial-export" disabled>导出 CSV ↓</button>
+    <button id="serial-replay" disabled title="组 3 速度环数据可同步到电机。切换后断开串口。">同步回放 ↗</button>
+  </div>
+  <dialog id="serial-trigger-panel" aria-labelledby="trigger-title">
+    <form id="serial-trigger-form">
+      <h2 id="trigger-title">单次触发录波</h2>
+      <label>监测通道 <select id="serial-watch"></select></label>
+      <label>触发方向 <select id="serial-edge"><option value="up">上穿阈值</option><option value="down">下穿阈值</option></select></label>
+      <label>阈值 <input id="serial-threshold" type="number" required value="1000" step="any" /></label>
+      <label>前、后各保留 <select id="serial-window">{[50,250,500,2000].map(ms=><option selected={ms===500} value={ms}>{ms} ms</option>)}</select></label>
+      <p>触发后自动冻结波形。前段数据不足时保留已有帧。仅监听数据，不向设备写入指令。</p>
+      <div><button type="button" id="serial-dismiss">取消</button><button type="submit">开始监听</button></div>
+    </form>
+  </dialog>
+  <div class="serial-hint" id="serial-hint" aria-live="polite">请在桌面 Chrome 或 Edge 中使用，需 HTTPS 或 localhost。</div>
+  <div id="serial-scope">
+    <div class="serial-plots">
+      <div class="serial-map">
+        <label>显示映射 <select id="serial-group"><option value="-1">原始 CH0 – CH11</option></select></label>
+        <label>时基 <select id="serial-time"><option value="0.1">100 ms</option><option value="0.5">500 ms</option><option value="1" selected>1 s</option><option value="5">5 s</option><option value="10">10 s</option></select></label>
+        <select id="serial-rate" aria-label="时间轴标称帧率"><option value="5000">USB · 5 kHz</option><option value="2500">UART · 2.5 kHz</option></select>
+        <div class="wave-commands">
+          <span id="wave-zoom" hidden>
+            <button id="wave-out" aria-label="缩小波形">−</button>
+            <button id="wave-reset" title="恢复所选时基并定位至最新帧" aria-label="恢复所选时基">复位</button>
+            <button id="wave-in" aria-label="放大波形">+</button>
+          </span>
+          <button id="wave-measure" aria-pressed="false" disabled>双游标</button>
+          <button id="wave-image" disabled>截图 ↓</button>
+        </div>
+        <div id="wave-panel" hidden>
+          <div class="wave-source">
+            <select id="wave-channel" aria-label="统计通道"></select>
+            <small>拖动游标或波形 · 滚轮缩放</small>
+          </div>
+          <dl>
+            {['游标 A','游标 B','B − A','Δt / ms','最小值','最大值','均值','峰峰值'].map(name=><div><dt>{name}</dt><dd>—</dd></div>)}
+          </dl>
+        </div>
+      </div>
+      {[0,1].map((plot)=><div class="serial-plot">
+        <div>
+          <b>0{plot+1}</b>
+          {[0,1].map((i)=><span class="wave-series">
+            <button class="wave-toggle" aria-label={'显示曲线 '+(plot*2+i+1)} aria-pressed="true" title="显示或隐藏曲线">
+              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <path d="M1 10Q10 -3 19 10Q10 23 1 10Z"/><circle cx="10" cy="10" r="3"/><path class="wave-slash" d="M2 2 18 18"/>
+              </svg>
+            </button>
+            <select aria-label={'曲线 '+(plot*2+i+1)} class="serial-trace"></select>
+          </span>)}
+        </div>
+        <canvas aria-label={'实时波形 '+(plot+1)}></canvas>
+      </div>)}
+    </div>
+    <aside>
+      <h2><span id="serial-readout">通道读数</span> <small>12 CH</small></h2>
+      <p id="serial-device">板端状态未读取</p>
+      <div id="serial-values"></div>
+      <small>时基与 CSV 按标称帧率估算，最多保留最近 50,000 帧。冻结时导出当前快照，后台继续接收。</small>
+    </aside>
+  </div>
+  <div id="serial-terminal" hidden>
+    <div class="serial-tools"><strong>串口终端</strong>
+      <label>接收 <select id="serial-format"><option value="text">UTF-8</option><option value="hex">HEX</option></select></label>
+      <label><input id="serial-scroll" type="checkbox" checked/> 跟随接收</label>
+      <small>仅保留最近 16 KiB</small>
+    </div>
+    <pre id="serial-log" tabindex="0" aria-label="接收数据"></pre>
+    <div class="serial-tools">
+      <select id="serial-tx-format" aria-label="发送格式"><option value="text">UTF-8</option><option value="hex">HEX</option></select>
+      <input id="serial-tx" type="text" aria-label="发送内容" placeholder="输入文本，点击发送" maxlength="4096" autocomplete="off"/>
+      <select id="serial-eol" aria-label="行尾"><option value="none">无行尾</option><option value="crlf">CR + LF</option><option value="lf">LF</option><option value="cr">CR</option></select>
+      <button id="serial-send" disabled>发送</button>
+    </div>
+  </div>
+  <footer><span id="serial-counts">RX 0 B　TX 0 B</span><span id="serial-stats"></span>
+    <span>切换标签会断开串口，断开不会停机。离开 FOC 站或重连前请先导出。</span>
+  </footer>
+</section>

@@ -25,12 +25,35 @@ export function studioMap(){
  return t
 }
 
+// Apply one compression ratio to the entire triplet so reflected blue
+// and cyan keep their hue even where the moving lights overlap.
+export const studioRollOff=`
+ vec3 studioShoulder(vec3 c){
+   float peak=max(c.r,max(c.g,c.b));
+   float hot=max(0.,peak-.81);
+   return c*(1.-hot*hot/(max(peak,.81)*(.19+hot)));
+ }
+`
+
 export const studioShader=`
+ ${studioRollOff}
  uniform sampler2D studio;
  vec3 softbox(vec3 ray,float blur){
    vec2 uv=vec2(.5+atan(ray.z,ray.x)*.15915494,.5+asin(clamp(ray.y,-1.,1.))*.31830989);
    vec3 radiance=textureLod(studio,uv,blur).rgb;
    return radiance/(1.+radiance);
+ }
+ // A pair of finite diffusers on the moving carriage. Offset the
+ // reflected ray in screen space so even flat faces catch a travelling edge.
+ vec3 carriage(vec3 ray,vec2 screenPt,vec3 key,vec4 probe){
+   vec2 fromLamp=screenPt-probe.xy;
+   float u=ray.x-.31*ray.y+.81*fromLamp.x-.26*fromLamp.y;
+   float pointer=probe.z*(1.-smoothstep(.04,.84,dot(fromLamp,fromLamp)));
+   float v=ray.x+.38*ray.y+.65*screenPt.x+.22*screenPt.y-1.64*(key.x-.5);
+   float strip=1.-smoothstep(.016,.19,abs(v));
+   float slit=1.-smoothstep(.003,.031,abs(v+.148));
+   return vec3(.74,.89,1.)*key.y*(strip+.5*slit)
+         +vec3(.5,.84,1.)*pointer*(1.-smoothstep(.014,.138,abs(u)));
  }
 `
 

@@ -1,0 +1,54 @@
+/* Archive controls remain live throughout each short movement. */
+body .terminal-panel button.hit[aria-pressed]::before {
+  border-radius: 1px;
+  background: linear-gradient(90deg,var(--muted) 0 30%,transparent 30%);
+  box-shadow: inset 0 0 0 1px var(--panel);
+}
+body .terminal-panel button.hit[aria-pressed=true]::before {
+  background: linear-gradient(90deg,#e5a64d 0 30%,transparent 30%);
+}
+body .record-meta [data-like] { position:relative }
+body .record-meta [data-like][aria-pressed=true]::after {
+  content:"";position:absolute;bottom:1px;width:14px;height:2px;
+  background:#e2a351;box-shadow:0 0 5px #f6bc5844;
+}
+@media (prefers-reduced-motion:no-preference) {
+  /* The opening sequence has its own timing, independent of the controls. */
+  body[data-view=detail] :is(.reader,.strip) {
+    transition-property: background-color,border-color;
+    transition-duration: .42s;
+  }
+  .record-meta [data-like] svg {transition:color .15s,transform .15s}
+  .record-meta [data-like]:active svg {transform:scale(.8)}
+  .record-meta [data-like][aria-pressed=true]:is(:hover,:focus) svg {
+    animation:archive-detent .28s cubic-bezier(.18,.74,.26,1);
+  }
+  .record-meta [data-like][aria-pressed=true]::after {
+    animation:archive-register .28s ease-out both;
+  }
+  .terminal-panel :is(.terminal-nav a, .profile, h3) {
+    animation:archive-slide .26s .07s cubic-bezier(.17,.72,.29,1) backwards;
+  }
+  .terminal-panel h3:nth-of-type(2) {animation-delay:.13s}
+  .terminal-panel h3:nth-of-type(3) {animation-delay:.18s}
+  .terminal-panel .search-count {animation:archive-register .25s .075s ease-out backwards}
+  .terminal-panel .hit:is(:hover,:focus-visible) > small:first-child {
+    animation:archive-detent .25s ease-out;
+  }
+  body .terminal-panel button.hit[aria-pressed]::before {
+    transform:none;
+    background-size:22px 100%;
+    background-repeat:no-repeat;
+    transition:background-position .19s cubic-bezier(.2,.75,.28,1);
+  }
+  body .terminal-panel button.hit[aria-pressed=true]::before {
+    transform:none;
+    background-position:14px center;
+  }
+  @keyframes archive-detent {0%{scale:.78}58%{scale:1.12}100%{scale:1}}
+  @keyframes archive-slide {from{opacity:0;translate:12px 0}}
+  @keyframes archive-register {from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+}
+@media (prefers-reduced-motion:reduce) {
+  body .terminal-panel .hit,body .terminal-panel .hit::before {transition:none}
+}

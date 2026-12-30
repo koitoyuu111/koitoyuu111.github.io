@@ -5,7 +5,7 @@
  */
 import * as T from 'three'
 import {pivotX,pivotZ,type AssemblyPose} from './assembly'
-import {glassCapture,studioMap,studioShader} from './studio'
+import {glassCapture,studioMap,studioRollOff,studioShader} from './studio'
 import paperURL from '../../tools/optics-parts-paper.bin?url'
 import glassURL from '../../tools/optics-parts-glass.bin?url'
 
@@ -13,6 +13,7 @@ import {cartridgeParts,machinedMetal,shelfParts,fetchBinary} from './cartridge'
 import type {RecordInfo} from './library'
 import {blueprint} from './backplate'
 import {fittings,glassEtching} from './engraving'
+import {labMark,transfer} from './opticalInk'
 import {discVertex,discFragment,makeDiscPlate} from './discPlate'
 import {buildCarrier,makeRail,type Part} from './carrier'
 import {makeRackLight,shadowVertex,shadowProject,shadowFragment} from './rackLight'
@@ -114,6 +115,7 @@ const fragmentShader = `
   uniform vec3 keyLight;
   uniform float highlight,inspect,ghost;
   uniform vec4 probeLight,instrument;
+  uniform vec2 probeSlip;
   uniform float signal;
   uniform float open;
   #if defined(GLASS_CASE) && defined(COVER)
@@ -136,6 +138,20 @@ const fragmentShader = `
     return 1.-smoothstep(thickness-aa,thickness+aa,abs(distanceToLine));
   }
   vec3 encoded(vec3 c){return sRGBTransferOETF(vec4(c,1.)).rgb;}
+  #ifndef GLASS_CASE
+    // Microfibres follow the local grain of the stock. Fade each octave
+    // before it falls below pixel size, especially on the distant rows.
+    float vellum(vec2 point){
+      vec2 grain=vec2(point.x+.056*point.y,point.y)*vec2(133.,362.);
+      vec2 footprint=fwidth(grain);
+      vec2 cell=floor(grain);
+      float fibres=fract(52.982*fract(dot(cell,vec2(.06711,.00584))))-.5;
+      float fleck=fract(73.07*fract(dot(floor(grain*2.),vec2(.0781,.0167))))-.5;
+      float size=max(footprint.x,footprint.y);
+      return .039*fibres*(1.-smoothstep(.48,1.4,size))
+            +.023*fleck*(1.-smoothstep(.28,.7,size));
+    }
+  #endif
   void main(){
     vec3 n=normalize(N);
     vec3 eye=normalize(V);
@@ -144,9 +160,12 @@ const fragmentShader = `
     float panel=exp(-pow(abs((r.x+r.y*.42+.53)*3.),2.));
     float light=clamp(dot(n,normalize(vec3(-.48,.69,.59))),0.,1.);
     vec2 deltaLight=(screen-probeLight.xy)*vec2(1.36,1.);
-    float spot=probeLight.z*exp(-3.8*dot(deltaLight,deltaLight));
+    vec2 slip=probeSlip*vec2(1.36,1.);
+    float travel=dot(slip,slip);
+    vec2 head=deltaLight-slip*clamp(dot(slip,deltaLight)/(.001+travel),0.,1.);
+    float spot=probeLight.z*exp(-4.9*dot(head,head));
     float traceX=deltaLight.x-.39*deltaLight.y+.065*r.x;
-    float reflector=spot*(1.-smoothstep(.003,.076,abs(traceX)));
+    float reflector=spot*(1.-smoothstep(.003,.068+travel*.39,abs(traceX)));
     #ifdef GLASS_CASE
       vec3 lampTint=vec3(.49,.8,1.);
     #else
@@ -187,7 +206,16 @@ const fragmentShader = `
         color=mix(vec3(.31,.53,.78),vec3(.86,.957,1.),strip*.76+stripEdge*.21);
         alpha=.028+.037*panel+.29*rim+.32*polished+.119*strip+.046*stripEdge;
         alpha+=.17*(1.-smoothstep(0.,.024,edgeDist));
-        #ifndef STOCK
+        float frosted=0.;
+        #ifdef STOCK
+          // The raised case uses a single low-resolution transfer shared
+          // by the rack. No extra decals are drawn for the background rows.
+          if(layer<.5&&P.z>.052){
+            frosted=texture2D(printMap,st).a;
+            color=mix(color,vec3(.76,.87,.97),frosted);
+            alpha=mix(alpha,.42+.29*glint+.23*spot,frosted);
+          }
+        #else
           // Twin window returns in the glass. Their spacing changes when
           // the viewer tilts the case, independently of the front etching.
           float window=st.x-.36*st.y+.72*r.x-.19*r.y;
@@ -198,18 +226,19 @@ const fragmentShader = `
           alpha+=.105*sky+.135*bars+.28*roll+.19*rim;
           float haze=1.-smoothstep(.0,.15,edgeDist);
           alpha+=.067*haze;
-          // The back of the glazing gets its own transfer, readable from inside.
-          if(layer<.5&&P.z<.051&&open>.02){
-            vec2 innerUV=vec2(1.094-st.x,st.y);
-            vec4 marks=texture2D(printMap,innerUV);
-            float density=marks.a*open*.81;
-            color=mix(color,encoded(marks.rgb),density);
-            alpha=mix(alpha,1.,density);
-          }
-          if(layer<.5&&P.z>.052){
-            vec4 marks=texture2D(printMap,st);
-            color=mix(color,encoded(marks.rgb),marks.a);
-            alpha=mix(alpha,1.,marks.a);
+          // The logo is acid-frosted, while the registration lines use ink.
+          // Read the inner print from the other side when the hinge unfolds.
+          bool inside=P.z<.051;
+          if(layer<.5&&(P.z>.052||(inside&&open>.02))){
+            vec2 uv=inside?vec2(1.094-st.x,st.y):st;
+            vec4 marks=texture2D(printMap,uv);
+            float density=marks.a*(inside?open*.81:1.);
+            float logo=step(.79,uv.x)*step(uv.x,.93)*step(.796,uv.y)*step(uv.y,.92);
+            frosted=logo*density;
+            float glancing=clamp(.16+.33*sky+.45*glint+.41*reflector+.3*rim+.21*spot,0.,1.);
+            vec3 glaze=mix(vec3(.57,.73,.87),vec3(.93,.99,1.),glancing);
+            color=mix(color,mix(encoded(marks.rgb),glaze,logo),density);
+            alpha=mix(alpha,1.,density*(1.-logo*(.69-.59*glancing)));
           }
         #endif
       #else
@@ -224,18 +253,29 @@ const fragmentShader = `
           color+=vec3(.071,.058,.029)*smoothstep(.91,.998,y);
         #endif
         vec4 ink=texture2D(printMap,st);
+        float fibres=vellum(P.xy);
+        color+=fibres*(1.+.44*spot);
+        alpha+=.65*fibres;
         #ifndef STOCK
-          if(P.z<=.039&&open>.02){
+          if(layer<.5&&P.z<=.051&&open>.02){
             float ring=length((st-vec2(.49,.5))*vec2(1.35,1.));
             float score=lineAt(ring-.39,.00095)+lineAt(ring-.404,.0014);
             float tick=lineAt(ring-.373,.004)*step(.46,cos(atan(st.y-.5,(st.x-.49)*1.35)*72.));
             float printWeight=open*clamp(score+.8*tick,0.,1.);
             alpha+=.36*printWeight;
             color=mix(color,vec3(.64,.47,.28),printWeight*.79);
+            vec2 rev=vec2(1.065-st.x,st.y);
+            if(rev.x>.715&&rev.y>.773){
+              float foil=texture2D(printMap,rev).a*open;
+              color=mix(color,vec3(.27,.215,.16),foil*.72);
+              alpha=mix(alpha,1.,foil*.78);
+            }
           }
         #endif
-        if(ink.a>.001 && P.z>.039){
-          color=mix(color,encoded(ink.rgb),ink.a);
+        if(ink.a>.001 && layer<.5&&P.z>.052){
+          float seal=step(.715,st.x)*step(.773,st.y);
+          vec3 pigment=mix(encoded(ink.rgb),vec3(.16,.131,.109)+vec3(.43,.33,.21)*(strip+.6*glint+spot*.34),seal);
+          color=mix(color,pigment+fibres*(.53+.89*seal),ink.a);
           alpha=mix(alpha,1.,ink.a);
         }
       #endif
@@ -274,25 +314,49 @@ const fragmentShader = `
         alpha+=fiber*(.68*pulse+.14*spot)+.075*reflector;
         float wall=step(1.5,layer);
         float inner=step(.5,layer)-wall;
-        float fresnel=pow(1.-clamp(abs(n.z),0.,1.),2.);
+        float incidence=clamp(abs(dot(eye,n)),0.,1.);
+        float fresnel=(1.-incidence)*(1.-incidence);
         float rolled=1.-smoothstep(.001,.017,abs(edgeDist));
-        float pathLength=(.018+wall*.116+rolled*.063)/max(.22,abs(n.z));
+        // Refraction bounds the path through the flat face, whereas a
+        // ray travelling along the lip passes through the full side wall.
+        float cosInside=sqrt(1.-(1.-incidence*incidence)/(1.49*1.49));
+        float pathLength=.019/cosInside+(.14*wall+.092*rolled)/max(.28,incidence);
         vec3 absorption=exp(-vec3(2.42,.91,.39)*pathLength);
         // Internal wall viewed through the face, critical angle for a clear resin.
-        float trapped=smoothstep(.69,.79,1.-n.z*n.z)*max(wall,rolled);
+        float trapped=smoothstep(.69,.79,1.-incidence*incidence)*max(wall,rolled);
         vec3 innerRay=reflect(r,normalize(vec3(.18,.06,1.)));
         color+=softbox(innerRay,1.2)*vec3(.19,.35,.48)*trapped;
         alpha+=.22*trapped;
-        vec3 skyLight=softbox(r,1.55);
+        vec3 skyLight=softbox(r,1.55+2.35*frosted);
+        vec3 moving=carriage(r,screen,keyLight,probeLight);
+        skyLight+=moving*(.53+.43*rolled);
         float textureGrain=sin(P.y*1320.+34.*sin(7.*P.x))*sin(P.x*149.);
         float scuff=pow(abs(textureGrain),10.)*(1.-smoothstep(.001,.004,fwidth(P.y)));
         float scratch=P.y+.14*P.x+.00015*sin(482.*P.x);
         float polish=lineAt(scratch-.26,.00022)*(1.-smoothstep(.015,.082,abs(P.x+.29)));
-        float mould=.5+.5*sin(343.*P.x+sin(347.*P.y)*2.);
+        float mould=(.5+.5*sin(343.*P.x+sin(347.*P.y)*2.))*(1.-smoothstep(.004,.011,fwidth(P.x)));
         float hair=lineAt(P.y-.18*P.x+.33,.00033)*(1.-smoothstep(.02,.16,abs(P.x-.23)));
         color+=skyLight*(polish*.32+.19*hair+wall*.041*mould);
+        #ifndef STOCK
+          // Short polishing marks in lid coordinates. Fade before their
+          // pitch becomes subpixel so the back rows remain quiet.
+          vec2 brushUV=vec2(P.x,P.y+.11*P.x)*vec2(8.,64.);
+          vec2 grainCell=floor(brushUV);
+          vec2 grainUV=fract(brushUV)-.5;
+          float seed=fract(52.982*fract(dot(grainCell,vec2(.06711,.00584))));
+          float width=max(.02,fwidth(brushUV.y));
+          float marks=1.-smoothstep(.0,width,abs(grainUV.y+grainUV.x*(seed-.5)*.84));
+          marks*=smoothstep(.69,.96,seed)*(1.-smoothstep(.08,.48,abs(grainUV.x)));
+          marks*=1.-smoothstep(.06,.28,width);
+          color+=skyLight*marks*.17;
+          color+=frosted*(.036*textureGrain*(1.-smoothstep(.001,.003,fwidth(P.y)))+.08*moving);
+        #endif
         alpha+=polish*.064;
-        color=color*absorption+skyLight*(.13+.24*fresnel+.16*scuff);
+        // Secondary return from the inside wall sits behind the bright
+        // outer glint. Both are projected from the same moving softbox.
+        float backTrace=1.-smoothstep(.004,.042,abs(traceX+.024+.045*r.y+.016*rolled));
+        color=(color+lampTint*backTrace*spot*(.12+.28*rolled))*absorption+skyLight*(.13+.24*fresnel+.16*scuff)*(1.-.68*frosted);
+        alpha+=.044*spot*backTrace;
         alpha+=.10*scuff*rim;
         float sealShade=exp(-78.*abs(edgeDist-.01));
         color*=1.-.28*sealShade*(1.-open);
@@ -305,15 +369,17 @@ const fragmentShader = `
           vec2 pixels=1./vec2(textureSize(glassBuffer,0));
           // Snell offset through two clear skins, with separate dispersion
           // near the polished edge. Reflect the opposite side of the rack.
-          vec3 ray=refract(vec3(0.,0.,-1.),n,1./1.49);
-          vec2 shift=ray.xy*pixels*(1.65+8.8*wall+5.*fresnel+3.*rolled);
+          vec3 ray=refract(-eye,faceforward(n,-eye,n),1./1.49);
+          vec2 shift=ray.xy*pixels*(1.65+8.8*wall+5.*fresnel+3.*rolled)/cosInside;
+          float spread=.026+.115*smoothstep(.04,.33,pathLength);
           vec4 through=texture2D(glassBuffer,uv+shift);
-          through.r=texture2D(glassBuffer,uv+shift*1.09).r;
-          through.b=texture2D(glassBuffer,uv+shift*.91).b;
-          vec2 reflected=clamp(uv+vec2(-.18,.115)*r.xy+vec2(.04,.07),.01,.99);
+          through.r=texture2D(glassBuffer,uv+shift*(1.+spread)).r;
+          through.b=texture2D(glassBuffer,uv+shift*(1.-spread)).b;
+          vec2 reflected=clamp(uv+vec2(-.18,.115)*r.xy+vec2(.04,.07)+shift*.38,.01,.99);
           vec3 env=texture2D(glassBuffer,reflected).rgb;
-          float reflection=(.076+.32*fresnel+.22*wall)*(1.-alpha);
+          float reflection=(.082+.35*fresnel+.21*wall+.07*rolled)*(1.-alpha)*(1.-.79*frosted);
           vec3 tint=mix(color,env+vec3(.075,.145,.24),reflection);
+          tint+=moving*absorption*(.12*trapped+.07*backTrace*spot)*(1.-frosted);
           through.rgb*=mix(vec3(1.),absorption,.55);
           float weight=(1.-alpha)*through.a*(.89+.09*wall);
           color=(tint*alpha+through.rgb*weight)/max(.001,alpha+weight);
@@ -360,6 +426,13 @@ const fragmentShader = `
         float seatShadow=exp(-57.*abs(footprint-.469));
         color*=1.-seatShadow*.33*(1.-open);
         color*=1.-.18*exp(-70.*abs(footprint-.462+.009*dot(probeLight.xy,P.xy)))*spot*(1.-open);
+        #ifdef GLASS_CASE
+          // Focus the light passing through the curved lip onto the seat.
+          float focus=footprint-.479+.016*dot(P.xy,head)+.006*(st.x-keyLight.x);
+          float caustic=lineAt(focus,.0016)+.36*lineAt(focus-.006,.002);
+          float stripLight=keyLight.y*(1.-smoothstep(.02,.25,abs(st.x-keyLight.x)));
+          color+=lampTint*caustic*(.22*stripLight+.14*spot+.2*reflector)*(1.-open);
+        #endif
         // In the exploded view the tooling diagram is visible through
         // the web of the tray. Fade it out as the tray returns to its seat.
         if(P.z>-.044 && open>0.){
@@ -478,6 +551,11 @@ const fragmentShader = `
               color=mix(color,encoded(label.rgb),label.a*smoothstep(-.001,.001,mask)*.92);
               color-=lineAt(mask+.001,.0008)*.14;
             #endif
+            // The short foil band follows the indexed tile, independent of
+            // changes to the length of the neighbouring project title.
+            float foil=step(.918,uv.y)*step(uv.y,1.)*smoothstep(.0,.005,mask);
+            float shine=1.-smoothstep(.01,.18,abs(screen.x-.35*screen.y+.4*r.x+.16));
+            color+=lampTint*foil*(.032+.147*shine+.092*spot);
             #ifdef LABEL_ATLAS
               color=mix(unmarked,color,spineInfo.z);
             #endif
@@ -595,9 +673,7 @@ const fragmentShader = `
           color-=vec3(.066,.074,.085)*contact*(1.-upper);
           color+=max(lamp,0.)*vec3(.127,.106,.082)*upper;
           // Object-space grain stays attached to the paper when moving.
-          vec2 fibre=floor(vec2(P.x+P.z*.3,y+P.z)*vec2(385.,685.));
-          float paper=fract(52.982*fract(dot(fibre,vec2(.06711,.00584))));
-          color+=(paper-.5)*.014;
+          color+=vellum(vec2(P.x+P.z*.3,y+P.z))*(.85+.58*upper);
         #endif
         #ifndef GLASS_CASE
           color=mix(color,vec3(.889,.817,.705),.064);
@@ -630,6 +706,8 @@ const fragmentShader = `
     #endif
     #ifdef STOCK
       float skirt=smoothstep(.74,.99,y);
+      float brushed=sin((P.y+P.z)*1480.+r.x*31.)*.008*(1.-smoothstep(.0008,.002,fwidth(P.y+P.z)));
+      color+=lampTint*skirt*spot*(brushed+.075*exp(-62.*abs(traceX+.041)));
       color+=lampTint*((.058+.095*skirt)*spot+(.11+.19*skirt)*reflector);
       color*=1.-.063*spot*(1.-smoothstep(-.08,.14,deltaLight.x+.22*deltaLight.y));
       #ifdef LABEL_ATLAS
@@ -647,8 +725,7 @@ const fragmentShader = `
       color+=lampTint*(.043*spot+.16*reflector)*(.4+rim);
     #endif
     #ifdef GLASS_CASE
-      vec3 excess=max(vec3(0.),color-.76);
-      color=min(color,vec3(.76))+excess/(1.+excess*4.);
+      color=studioShoulder(color);
     #endif
     color+=inspect*vec3(.14,.34,.56)*(.26+.72*rim);
     gl_FragColor=sRGBTransferEOTF(vec4(clamp(color,0.,1.),alpha*(1.-.9*ghost)));
@@ -701,6 +778,7 @@ function casePrint(back?:RecordInfo) {
     }
   }
   const map=new T.CanvasTexture(canvas)
+  if(!back)transfer(map,labMark,1238,174,223,128,.86,true)
   map.colorSpace=T.SRGBColorSpace; map.anisotropy=4
   return map
 }
@@ -709,12 +787,13 @@ import {stamp,scanMaterial} from './opticalStudy'
 export function createOptics(capacity:number) {
   const keyLight={value:new T.Vector3()},signal={value:0},readHead={value:-1}
   const probeLight={value:new T.Vector4(0,0,0,-1)},instrument={value:new T.Vector4()}
+  const probeSlip={value:new T.Vector2()}
   const resources = new Set<{ dispose():void }>()
   const keep = <A extends { dispose():void }>(object:A) => {resources.add(object); return object}
   const sun=keep(makeRackLight(capacity))
   const studio={value:keep(studioMap())}
   const focusDepth={value:0},section={value:new T.Vector3()}
-  let printMap:T.Texture|undefined,lastSlug=''
+  let printMap:T.Texture|undefined,rackMark:T.CanvasTexture|undefined,lastSlug=''
   const editions=new Map<string,{back:T.Texture,front?:T.Texture,data:T.Texture}>()
   function edition(r:RecordInfo,glass:boolean){
     let maps=editions.get(r.slug)
@@ -819,7 +898,7 @@ export function createOptics(capacity:number) {
   // Project one broad skylight across neighbouring rails. Narrow Fresnel
   // glints follow the rim without sampling a second scene or a blur buffer.
   const railMaterial=keep(new T.ShaderMaterial({
-    transparent:true,depthWrite:false,uniforms:{keyLight,probeLight},
+    transparent:true,depthWrite:false,uniforms:{keyLight,probeLight,probeSlip},
     vertexShader:`
       varying vec2 st,screen;
       varying vec2 bank;
@@ -837,10 +916,12 @@ export function createOptics(capacity:number) {
         screen=gl_Position.xy;
       }`,
     fragmentShader:`
+      ${studioRollOff}
       varying vec2 st,screen;
       varying vec2 bank;
       uniform vec3 keyLight;
       uniform vec4 probeLight;
+      uniform vec2 probeSlip;
       void main(){
         float edge=min(st.y,1.-st.y);
         float bevel=1.-smoothstep(0.,.048,edge);
@@ -871,10 +952,16 @@ export function createOptics(capacity:number) {
         float caustics=1.-smoothstep(.008,.044,abs(slot-.221));
         tone+=vec3(.33,.54,.68)*(key+.64*caustics)*(.58+.42*bevel);
         tone+=vec3(.56,.63,.68)*lamp*(.42+.46*bevel);
-        vec2 offset=(screen-probeLight.xy)*vec2(1.45,1.);
+        vec2 offset=(screen-probeLight.xy-.32*probeSlip)*vec2(1.45,1.);
         float runner=probeLight.z*exp(-10.*dot(offset,offset));
+        float causticEdge=offset.x-.39*offset.y+.026*bank.x;
+        tone+=vec3(.16,.32,.48)*runner*bevel*(1.-smoothstep(.005,.044,abs(causticEdge)));
+        // The inner lip projects a second, narrower stripe onto the rail.
+        float iris=causticEdge+.037+.012*st.y+.019*(st.x-.5);
+        float slit=1.-smoothstep(.002,.011+fwidth(iris),abs(iris));
+        tone+=vec3(.18,.32,.45)*runner*slit*(.55+.45*bevel)*(1.-.72*depth);
         tone+=vec3(.15,.28,.4)*runner*(.13+.63*bevel+.48*hairline)*(1.-.65*depth);
-        gl_FragColor=sRGBTransferEOTF(vec4(tone,(.26+.097*sky+.19*bevel+.16*lamp+.21*hairline)*(.51+.49*fade)));
+        gl_FragColor=sRGBTransferEOTF(vec4(studioShoulder(tone),(.26+.097*sky+.19*bevel+.16*lamp+.21*hairline)*(.51+.49*fade)));
         #include <colorspace_fragment>
       }`
   }))
@@ -895,9 +982,16 @@ export function createOptics(capacity:number) {
   }))
   function material(glass:boolean, cover:boolean, array:boolean, spine:T.Texture|null=null,stock=false) {
     if(cover&&!glass)printMap??=keep(casePrint())
+    if(cover&&glass&&stock&&!rackMark){
+      const label=document.createElement('canvas')
+      label.width=432;label.height=320
+      rackMark=keep(new T.CanvasTexture(label))
+      transfer(rackMark,labMark,371,44,52,30)
+    }
+    const ink=cover?(glass&&stock?rackMark:glass?null:printMap):null
     return keep(new T.ShaderMaterial({
       defines:{...(stock?{STOCK:1}:{}),...(glass?{GLASS_CASE:1}:{}), ...(cover?{COVER:1}:{}), ...(array?{ARRAY_LOD:1}:{WITH_ART:1})},
-      uniforms:{signal,keyLight,studio,probeLight,instrument,...glassPass.uniforms,ghost:{value:0},pinRetraction:{value:0},inspect:{value:0},open:{value:0},highlight:{value:1},lamp:{value:0},clarity:{value:1},printMap:{value:glass?null:printMap??null},backMap:{value:null},sideMap:{value:spine},hasSpine:{value:spine?1:0}},
+      uniforms:{signal,keyLight,studio,probeLight,probeSlip,instrument,...glassPass.uniforms,ghost:{value:0},pinRetraction:{value:0},inspect:{value:0},open:{value:0},highlight:{value:1},lamp:{value:0},clarity:{value:1},printMap:{value:ink??null},backMap:{value:null},sideMap:{value:spine},hasSpine:{value:spine?1:0}},
       vertexShader,fragmentShader,transparent:cover,depthWrite:!cover
     }))
   }
@@ -1058,10 +1152,10 @@ export function createOptics(capacity:number) {
   // carried on the same per-instance channels as the spine and top rail.
   function sleeveMaterial(prints:T.Texture){
     return keep(new T.ShaderMaterial({
-      uniforms:{prints:{value:prints},focusDepth},
+      uniforms:{prints:{value:prints},focusDepth,keyLight,probeLight,probeSlip},
       vertexShader:`
         attribute float adjacentId;
-        varying vec2 st,tile,neighbor;
+        varying vec2 st,tile,neighbor,plateScreen;
         varying float shaft;
         varying vec3 bank;
         void main(){
@@ -1072,13 +1166,18 @@ export function createOptics(capacity:number) {
           st=uv;
           gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
           shaft=gl_Position.x-.54*gl_Position.y+.52;
+          plateScreen=gl_Position.xy;
         }`,
       fragmentShader:`
-        varying vec2 st,tile,neighbor;
+        ${studioRollOff}
+        varying vec2 st,tile,neighbor,plateScreen;
         varying vec3 bank;
         varying float shaft;
         uniform sampler2D prints;
         uniform float focusDepth;
+        uniform vec3 keyLight;
+        uniform vec4 probeLight;
+        uniform vec2 probeSlip;
         void main(){
           vec2 p=2.*st-1.;
           float radius=length(p);
@@ -1099,9 +1198,15 @@ export function createOptics(capacity:number) {
           c+=vec3(.059,.092,.126)*window*st.y;
           float occluded=1.-smoothstep(.48,.97,st.y);
           c*=1.-.32*occluded-.08*coc;
-          float adjacent=1.-smoothstep(.015,.22,abs(shaft-.12));
+          // Keep the projected light continuous across the rail and the
+          // neighboring prints. The atlas inset leaves room for parallax.
+          vec2 offset=(plateScreen-probeLight.xy-.32*probeSlip)*vec2(1.45,1.);
+          float runner=probeLight.z*max(0.,1.-4.*dot(offset,offset));
+          float glint=offset.x-.39*offset.y+.026*bank.x;
+          float sweep=1.-smoothstep(.012,.126,abs(glint));
+          float adjacent=1.-smoothstep(.015,.22,abs(shaft-.12+.08*runner*glint));
           // Mirror a blurred copy of the facing sleeve, reusing the print atlas.
-          vec2 reflectedUV=(neighbor+vec2(.88-.76*st.x,.12+.76*st.y))/vec2(8.,4.);
+          vec2 reflectedUV=(neighbor+vec2(.88-.76*st.x,.12+.76*st.y)+.13*offset*runner)/vec2(8.,4.);
           vec3 reflection=sRGBTransferOETF(texture2D(prints,reflectedUV,2.)).rgb;
           c+=(vec3(.032,.073,.13)+reflection*.21)*adjacent*(1.-occluded)*(.6+.4*lamp);
           c*=1.-.5*smoothstep(.83,.962,radius);
@@ -1112,8 +1217,10 @@ export function createOptics(capacity:number) {
           float stripe=1.-smoothstep(.006,.043,abs(shaft-.22));
           c+=vec3(.15,.32,.49)*(beam+.48*stripe)*(.18+.57*rim)*(.98-.62*behind);
           c+=lamp*vec3(.29,.43,.54)*(.36+.64*rim);
+          float key=keyLight.y*(1.-smoothstep(.012,.17,abs(st.x-.09*st.y-keyLight.x)));
+          c+=vec3(.19,.34,.44)*(runner*sweep+.53*key)*(.16+.68*rim+.21*fresnel)*(1.-.74*coc);
           c*=.62+.38*smoothstep(-1.6,-.06,bank.x);
-          gl_FragColor=sRGBTransferEOTF(vec4(c,1.));
+          gl_FragColor=sRGBTransferEOTF(vec4(studioShoulder(c),1.));
           #include <colorspace_fragment>
         }`
     }))
@@ -1225,7 +1332,7 @@ export function createOptics(capacity:number) {
     }))
     return new T.Mesh(keep(new T.PlaneGeometry(1.77,1.43)),mat)
   }
-  return {section,signal,readHead,sun,basic,pointer:probeLight.value,instrument:instrument.value,focusDepth,makeCase,makeRack,makeShelf,makeShadow,loadDetail,setLiveGlass,keyLight:keyLight.value,dispose(){
+  return {section,signal,readHead,sun,basic,pointer:probeLight.value,probeSlip:probeSlip.value,instrument:instrument.value,focusDepth,makeCase,makeRack,makeShelf,makeShadow,loadDetail,setLiveGlass,keyLight:keyLight.value,dispose(){
     setLiveGlass(false)
     resources.forEach(item=>item.dispose())
     for(const maps of editions.values()){maps.data.dispose();maps.back.dispose();maps.front?.dispose()}

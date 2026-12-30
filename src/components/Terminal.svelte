@@ -5,8 +5,9 @@
  import type {RecordInfo} from '../lib/library'
  export let items:RecordInfo[]
  let modal:HTMLDialogElement, input:HTMLInputElement, searching=false, glass=false, fx=false, query='', telemetry='', busy=false
- let matches:{title:string,href:string}[]=[]
+ let matches:{title:string,href:string,excerpt?:string}[]=[]
  let index:any, serial=0
+ let graphics=''
  let quality=0,standby=true
  function toggleStandby(){
    standby=!standby
@@ -28,20 +29,31 @@
    audio.volume=.32
    try{await audio.play()}catch{audioFailed=true}
  }
- const links=[['/','光盘阵列'],['/collections/','专栏俯视'],['/works/','作品集'],['/archive/','归档与标签'],['/foc/','FOC 学习站'],['/gallery/','影像库'],['/friends/','友情链接'],['/about-privacy/','关于与隐私']]
+ const links=[['/foc/?tab=principles','控制原理 · FOC 交互实验'],['/foc/?tab=motor','电机检视'],['/foc/?tab=scope','Koitoyuu Scope 上位机'],['/foc/?tab=serial','实时串口 · 简易版'],['/foc/?tab=sync','电机同步回放'],['/atlas/','技术图谱与对比'],['/atlas/#favorites','收藏夹'],['/','光盘阵列'],['/collections/','专栏俯视'],['/works/','作品集'],['/archive/','归档与标签'],['/foc/','电机驱动与控制实验室'],['/gallery/','影像库'],['/friends/','友情链接'],['/about-privacy/','关于与隐私']]
  function sync(){glass=document.documentElement.dataset.theme==='glass'}
  async function open(search:boolean){
    searching=search;sync();query='';playing=!music().paused;await tick()
    modal.showModal()
+   updateStats()
    if(search) {input?.focus();find('')}
  }
+ function dismiss(){
+   // Restore the rack before the browser queues the dialog's close event.
+   serial++
+   beam('',true)
+   modal.close()
+ }
  function beam(href='',clear=false){
-   if(!searching||!modal?.open&&!clear)return
-   const hrefs=clear||!query.trim()&&!href?[]:matches.map(m=>m.href)
-   window.dispatchEvent(new CustomEvent('rhine:seek',{detail:{hrefs,target:href||hrefs[0]||''}}))
+   if(!searching||!modal?.open)return
+   const hrefs=clear||!query.trim()&&!href?[]:matches.map(m=>m.href.split('#')[0])
+   window.dispatchEvent(new CustomEvent('rhine:seek',{detail:{hrefs,target:href.split('#')[0]||hrefs[0]||''}}))
  }
  async function find(value:string){
    const term=value.trim(),ticket=++serial
+   if(term.startsWith('>')){
+     matches=links.filter(([,name])=>name.toLowerCase().includes(term.slice(1).trim().toLowerCase())).map(([href,title])=>({href,title}))
+     beam();return
+   }
    matches=items.filter(i=>[i.title,i.tech,i.description,...i.tags].join().toLowerCase().includes(term.toLowerCase()))
    beam()
    if(!term||import.meta.env.DEV)return
@@ -50,7 +62,25 @@
     const {results}=await index.search(term)
     const docs=await Promise.all(results.slice(0,16).map((r:any)=>r.data()))
     if(ticket!==serial)return
-    for(const d of docs)if(!matches.some(m=>m.href===d.url))matches=[...matches,{title:d.meta.title||d.url,href:d.url}]
+    // Keep snippets as plain text. Only navigate to paths in this archive.
+    const found=new Map(matches.map(m=>[m.href,m]))
+    function snippet(html:string){
+      return new DOMParser().parseFromString(html||'','text/html').body.textContent?.trim().slice(0,118)
+    }
+    for(const d of docs){
+      const u=new URL(d.url,location.href)
+      if(u.origin!==location.origin||!u.pathname.startsWith('/posts/'))continue
+      const label=found.get(u.pathname)?.title||d.meta.title||u.pathname
+      found.set(u.pathname,{title:label,href:u.pathname,excerpt:snippet(d.excerpt)})
+      for(const sub of (d.sub_results||[]).slice(0,4)){
+        const section=new URL(sub.url,u)
+        if(section.hash&&section.pathname===u.pathname){
+          const href=u.pathname+section.hash
+          found.set(href,{title:sub.title||label,href,excerpt:snippet(sub.excerpt)})
+        }
+      }
+    }
+    matches=Array.from(found.values())
     beam()
    }catch{/* Static metadata search remains available offline. */}
  }
@@ -64,7 +94,14 @@
     telemetry=[d.ip.replace(/[.:][^.:]+$/,'.***'),d.city,d.connection?.isp,'距武汉约 '+Math.round(km)+' km'].join('  /  ')
    }catch{telemetry='查询未完成，可稍后重试。'}finally{busy=false}
  }
+ function updateStats(){
+   if(!modal?.open)return
+   const subject=document.querySelector<HTMLElement>('#instrument:not([hidden])')||
+     (['rack','axis','detail'].includes(document.body.dataset.view||'')?document.getElementById('stage'):null)
+   graphics=subject?.dataset.renderStats||''
+ }
  onMount(()=>{
+   window.addEventListener('rhine:graphics',updateStats)
    const audio=music(),change=()=>playing=!audio.paused
    change()
    audio.addEventListener('play',change);audio.addEventListener('pause',change)
@@ -72,17 +109,18 @@
    const search=()=>open(true),drawer=()=>open(false)
    window.addEventListener('rhine:search',search)
    window.addEventListener('rhine:drawer',drawer)
-   return ()=>{audio.removeEventListener('play',change);audio.removeEventListener('pause',change);window.removeEventListener('rhine:search',search);window.removeEventListener('rhine:drawer',drawer)}
+   return ()=>{window.removeEventListener('rhine:graphics',updateStats);audio.removeEventListener('play',change);audio.removeEventListener('pause',change);window.removeEventListener('rhine:search',search);window.removeEventListener('rhine:drawer',drawer)}
  })
 </script>
-<dialog on:close={()=>{serial++;beam("",true)}} class:searching bind:this={modal} aria-label={searching?'检索档案':'终端抽屉'} on:click={e=>{if(e.target===modal)modal.close()}}>
+<dialog on:cancel|preventDefault={dismiss} class:searching bind:this={modal} aria-label={searching?'检索档案':'终端抽屉'} on:click={e=>{if(e.target===modal)dismiss()}}>
  <div class="terminal-panel">
-  <div class="pair"><small>KOITOYUU &nbsp; / &nbsp; {searching?'SEARCH':'TERMINAL'}</small><button on:click={()=>modal.close()}>关闭 &nbsp; ESC</button></div>
+  <div class="pair"><small>KOITOYUU &nbsp; / &nbsp; {searching?'SEARCH':'TERMINAL'}</small><button on:click={dismiss}>关闭 &nbsp; ESC</button></div>
   {#if searching}
    <h2>检索档案</h2>
-   <input bind:this={input} bind:value={query} placeholder="输入标题、技术或关键词" aria-label="检索内容" on:input={e=>find(e.currentTarget.value)} on:keydown={e=>{if(e.key==='Enter'&&matches[0])navigate(matches[0].href)}}/>
+   <div class="pair" style="margin-bottom:12px"><a href="/foc/?tab=motor">电机检视 ↗</a><a href="/foc/?tab=scope">上位机 ↗</a><a href="/atlas/">技术图谱 ↗</a></div>
+   <input bind:this={input} bind:value={query} placeholder="标题、技术、关键词，或输入 > 执行命令" aria-label="检索内容" on:input={e=>find(e.currentTarget.value)} on:keydown={e=>{if(e.key==='Enter'&&matches[0])navigate(matches[0].href)}}/>
    <div class="pair search-count"><small aria-live="polite">{query.trim()?'匹配档案':'全部档案'}　{String(matches.length).padStart(2,'0')}</small>{#if matches.length}<small>ENTER ↵ 打开首条</small>{/if}</div>
-   {#each matches as m,i (m.href)}<a class="hit" on:pointerenter={()=>beam(m.href)} on:focus={()=>beam(m.href)} style={'--order:'+Math.min(i,9)} href={m.href}><small aria-hidden="true">{String(i+1).padStart(2,'0')}</small><span>{m.title}</span><span>↗</span></a>{:else}<p>暂时没有匹配项。试试芯片型号或更短的关键词。</p>{/each}
+   {#each matches as m,i (m.href)}<a class="hit" on:pointerenter={()=>beam(m.href)} on:focus={()=>beam(m.href)} style={'--order:'+Math.min(i,9)} href={m.href}><small aria-hidden="true">{String(i+1).padStart(2,'0')}</small><span>{m.title}{#if m.excerpt}<small class="excerpt">{m.excerpt}</small>{/if}</span><span>↗</span></a>{:else}<p>暂时没有匹配项。试试芯片型号或更短的关键词。</p>{/each}
   {:else}
    <h2>终端抽屉</h2>
    <a class="profile" href="/posts/about-me/"><img src="/images/avatar.webp" width="48" height="48" alt=""/><div>こいとゆう<br/><small>KOITOYUU &nbsp;/&nbsp; {items.length} RECORDS</small></div></a>
@@ -90,9 +128,11 @@
    <h3>01 &nbsp; / &nbsp; 档案导航</h3>
    <p>运行 {Math.max(1,Math.floor((Date.now()-Date.parse('2026-06-01T00:00:00+08:00'))/86400000)+1)} 天　/　文章约 {Math.round(items.reduce((n,i)=>n+i.size,0)/100)/10} 千字符</p>
    <div class="terminal-nav">{#each links as link}<a href={link[0]}>{link[1]} ↗</a>{/each}</div>
+   <button class="hit" on:click={()=>{modal.close();document.querySelector<HTMLDialogElement>('#key-help')?.showModal()}}>快捷键说明<span>?</span></button>
    <h3>02 &nbsp; / &nbsp; 终端偏好</h3>
    <button class="hit" on:click={()=>{document.getElementById('skin')?.click();sync()}}>光盘材质<span>{glass?'孤星玻璃':'实体纸壳'} ⇄</span></button>
    <button class="hit" on:click={nextQuality}>渲染画质<span>{grades[quality]} ⇄</span></button>
+   {#if graphics}<p title="最近一次渲染。仅估算主色彩与深度缓冲，不含纹理与驱动开销。">{graphics}</p>{/if}
    <button class="hit" on:click={toggleStandby} aria-pressed={standby}>阵列待机演出<span>{standby?'已开启':'已关闭'}</span></button>
    <button class="hit" on:click={sound} aria-pressed={playing}>环境音 · 星茶会<span>{audioFailed?'点击重试':playing?'播放中':'静音中'}</span></button>
    <button class="hit" on:click={()=>{fx=!fx;localStorage.setItem('rhine-fx',fx?'1':'0');if(fx)window.dispatchEvent(new Event('rhine:click'))}}>机械卡槽音效<span>{fx?'已开启':'已关闭'}</span></button>
@@ -145,6 +185,7 @@
  .hit:is(:hover,:focus-visible){padding-inline:8px;background:var(--secondary);box-shadow:inset 2px 0 var(--accent)}
  .hit[aria-pressed=true] span,.hit:is(:hover,:focus-visible) small{color:var(--accent-text)}
  .searching .hit{display:grid;grid-template-columns:26px 1fr auto;line-height:1.6}
+ .excerpt{display:block;margin:4px 0;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
  .search-count{padding:6px 0;border-bottom:1px solid var(--ink)}
  .profile img{outline:1px solid var(--accent);outline-offset:3px}
  .profile{gap:18px}

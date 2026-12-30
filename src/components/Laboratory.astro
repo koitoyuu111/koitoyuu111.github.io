@@ -1,90 +1,58 @@
 ---
-import {projects,units} from '../lib/units'
-const {slug,detail,foc}=Astro.props
-const unit=projects[slug]
+import '../styles/motorViz.css'
 ---
-{(detail||foc)&&<div class:list={['unit-open',{standalone:foc}]} data-pagefind-ignore>
-  {unit&&<button data-unit={unit}>◇　{units[unit][0]}</button>}
-  {unit==='motor'&&<button data-unit="pcb">驱动板</button>}
-  {detail&&<button data-unit="reader">光学读取器</button>}
-</div>}
-<dialog id="instrument" aria-labelledby="unit-title" data-pagefind-ignore>
- <header><div><small id="unit-code"></small><strong id="unit-title"></strong></div>
-   <button data-exit aria-label="关闭设备检视">关闭　×</button></header>
- <section class="unit-plot">
-   <canvas aria-label="设备交互模型，可拖动旋转或用方向键调整" tabindex="0"></canvas>
-   <div class="scope" hidden><svg viewBox="0 0 190 50"><path d="M0 25H190M162 0V50"/><polyline/><polyline/><polyline/><circle cx="162" cy="25" r="21"/><line x1="162" y1="25"/></svg></div>
-   <div class="unit-message" role="status"></div>
-   <button data-reload hidden>重新载入 ↺</button>
- </section>
- <footer>
-   <small><span id="unit-label"></span><span id="unit-value"></span></small>
-   <input type="range" data-track min="0" max="1000" aria-label="阅读进度" hidden/>
-   <p id="unit-help"></p>
-   <div><button data-play>暂停</button><button data-split aria-pressed="false">分解</button>
-   <button data-isolate aria-pressed="false">单独显示</button><button data-reset>复位</button></div>
-   <small>结构示意 · 非实测数据<span>拖动旋转　/　点选部件</span></small>
- </footer>
-</dialog>
-<script>
- import {units} from '../lib/units'
- let abort:AbortController|undefined,opener:HTMLElement|undefined
- function close(){
-   abort?.abort()
-   abort=undefined
-   document.body.classList.remove('unit-active')
-   document.querySelector<HTMLDialogElement>('#instrument[open]')?.close()
-   window.dispatchEvent(new Event('rhine:unit'))
-   opener?.focus({preventScroll:true})
-   opener=undefined
- }
- document.addEventListener('click',async e=>{
-   if(!(e.target instanceof Element))return
-   const dialog=document.querySelector<HTMLDialogElement>('#instrument')
-   if(!dialog)return
-   if(e.target.closest('[data-exit],#wide-btn')&&abort){close();return}
-   const trigger=e.target.closest<HTMLElement>('button[data-unit]')
-   if(!trigger&&!e.target.closest('[data-reload]'))return
-   if(trigger)opener=trigger
-   const id=opener?.dataset.unit
-   if(!id||!units[id])return
-   abort?.abort()
-   abort=new AbortController()
-   const {signal}=abort
-   const [name,code,help]=units[id]
-   const text=(s:string,t:string)=>dialog.querySelector(s)!.textContent=t
-   text('#unit-code',code);text('#unit-title',name);text('#unit-help',help)
-   text('#unit-value','');text('#unit-label','');text('.unit-message','设备校准中…')
-   const retry=dialog.querySelector<HTMLButtonElement>('[data-reload]')!
-   retry.hidden=true
-   dialog.querySelector<HTMLElement>('.scope')!.hidden=true
-   dialog.dataset.instrument=id
-   document.body.classList.add('unit-active')
-   if(!dialog.open){
-     const landscape=matchMedia('(min-width:768px) and (orientation:landscape)')
-     const side=document.body.dataset.view==='detail'&&landscape.matches
-     if(document.body.dataset.view==='detail')landscape.addEventListener('change',close,{signal})
-     if(side)dialog.show()
-     else dialog.showModal()
-   }
-   window.dispatchEvent(new Event('rhine:unit'))
-   dialog.addEventListener('cancel',e=>{e.preventDefault();close()},{signal})
-   dialog.querySelector<HTMLButtonElement>('[data-exit]')!.focus({preventScroll:true})
-   try{
-     const {install}=await import('../lib/instruments')
-     if(signal.aborted)return
-     await install(dialog,id,signal)
-     if(!signal.aborted)text('.unit-message','')
-   }catch{
-     if(signal.aborted)return
-     text('.unit-message','模型未载入，请检查网络或 WebGL 支持。')
-     retry.hidden=false
-   }
- })
- document.addEventListener('keydown',e=>{
-   if(abort&&e.key==='Escape'&&!document.querySelector('dialog[open]:not(#instrument)')){
-     e.preventDefault();close()
-   }
- },true)
- document.addEventListener('astro:before-swap',()=>{if(abort)close()})
-</script>
+<section id="instrument" hidden aria-label="4310 电机检视">
+  <div class="unit-plot">
+    <canvas tabindex="0" aria-label="4310 外转子，拖动旋转，滚轮缩放，按 Enter 切换部件"></canvas>
+    <header><small>24 S　/　28 P</small><strong>4310 外转子</strong><span id="motor-status">教学演示</span></header>
+    <svg class="leader" aria-hidden="true"><path/><circle r="3"/><text/></svg>
+    <button data-vectors disabled aria-pressed="false" aria-controls="motor-diagram">矢量叠加</button>
+    <svg id="motor-diagram" viewBox="-120 -120 240 254" aria-hidden="true">
+      <circle r="113" fill="#0b1829" fill-opacity=".9" stroke="#738fae"/>
+      <circle r="70" fill="none" stroke="#657893" stroke-dasharray="1 5"/>
+      <g data-poles fill="none" stroke-width="5">
+        <path d="M85-67A108 108 0 0 1 85 67" stroke="#ff9e43"/>
+        <path d="M-85-67A108 108 0 0 0 -85 67" stroke="#4eaaff"/>
+      </g>
+      {['#89d6fa','#ffb24a','#6ae1bc'].map((color,i)=>
+        <g stroke={color} transform={`rotate(${-120*i})`}>
+          <path d="M-66 0H72" opacity=".55" stroke-dasharray="2 4"/>
+          <path data-phase/>
+          <text x="82" y="4" transform={`rotate(${120*i} 82 0)`} fill={color}>{'UVW'[i]}</text>
+        </g>
+      )}
+      <g data-dq stroke="#eaf3ff" stroke-dasharray="5 4" opacity=".78">
+        <path d="M-52 0H90 M0 52V-90"/>
+      </g>
+      <text data-axis>d</text><text data-axis>q</text>
+      <path data-sum/><circle r="2.4"/>
+      <text data-theta y="130"/>
+    </svg>
+    <div class="unit-message" role="status">正在载入 4310…</div>
+    <button data-reload hidden>重新载入 ↻</button>
+    <div class="scope" hidden><svg viewBox="0 0 190 50"><path d="M0 25H190M162 0V50"/><polyline/><polyline/><polyline/><circle cx="162" cy="25" r="21"/><line x1="162" y1="25"/></svg></div>
+    <div class="unit-part"><strong id="unit-label"></strong><p id="unit-help">拖动旋转 · 点击部件 · 滚轮缩放</p></div>
+  </div>
+  <div class="unit-params">
+    <div class="motor-data"><small id="telemetry-title">电角度与矢量</small><output id="unit-value"></output><span id="rotor-state"></span></div>
+    <label class="sync-time">T1 <input data-scrub type="range" step="any" disabled aria-label="同步回放定位"/><output data-seconds>—</output></label>
+    <div class="motor-row">
+      <button data-play>暂停</button><button data-split aria-pressed="false">分解</button>
+      <button data-isolate aria-pressed="false">单独显示</button><button data-reset>复位</button>
+    </div>
+    <div class="motor-row">
+      <select data-choose aria-label="部件"></select>
+      <select data-field aria-label="着色"><option>材质原色</option><option>磁极 N / S</option><option>绕组 U V W</option><option>旋转磁场</option></select>
+    </div>
+    <div id="advanced">
+      <label>分解<input type="range" min="0" max="100" value="0" data-explode aria-label="分解进度"/></label>
+      <label>倍率<input data-zoom type="range" min="60" max="260" value="100"/></label>
+      <label>剖切<input data-cut type="range" min="-100" max="100" value="100"/></label>
+      <div id="machine-controls"></div>
+      <label class="fault">故障示意<select data-fault><option>正常</option><option>U 相断流</option><option>编码器偏移 +30° 电角</option></select></label>
+    </div>
+    <p id="vector-legend" hidden>Id = 0 示意 · 白箭头为合成电流，橙弧为 N 极，蓝弧为 S 极。旋转磁场由电流推算，非实测。</p>
+    <p id="model-note">结构与相序为教学示意。蓝、橙表示两种磁极，非实测磁场。</p>
+    <div class="motor-row"><button data-image>保存截图</button><button data-link>分享视角</button><button data-sync>同步回放 ↗</button></div>
+  </div>
+</section>

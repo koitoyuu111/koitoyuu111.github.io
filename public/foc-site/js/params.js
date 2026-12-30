@@ -152,7 +152,7 @@
   /* ============================================================
      图 6-1：反电动势与电压预算（左：示波器+构成条 ｜ 右：dq 电压矢量圆图）
      ============================================================ */
-  (function bemfViz() {
+  window.deferLesson('cv-bemf', function bemfViz() {
     const s = Viz.setup('cv-bemf');
     if (!s) return;
     const { cv, ctx, w: W, h: H } = s;
@@ -490,12 +490,12 @@
     [nSl, iqSl, udcSl, tempSl].forEach((el) => {
       if (el) el.addEventListener('input', () => { presets.clearActive(); loop.markDirty(); });
     });
-  })();
+  });
 
   /* ============================================================
      图 6-2：口径换算器（按需绘制，修复 K_t^rms = √2·K_t^pk + 相/线电压互证）
      ============================================================ */
-  (function unitViz() {
+  window.deferLesson('cv-unit', function unitViz() {
     const s = Viz.setup('cv-unit');
     if (!s) return;
     const { cv, ctx, w: W, h: H } = s;
@@ -766,12 +766,12 @@
     });
 
     if (iSl) iSl.addEventListener('input', () => { iBadge && iBadge.update(); loop.markDirty(); });
-  })();
+  });
 
   /* ============================================================
      图 6-3：扭矩-转速 T-n 曲线（分层渐变、等功率曲线、温度/凸极比、悬停探针）
      ============================================================ */
-  (function tnViz() {
+  window.deferLesson('cv-tn', function tnViz() {
     const s = Viz.setup('cv-tn');
     if (!s) return;
     const { cv, ctx, w: W, h: H } = s;
@@ -1228,12 +1228,12 @@
     });
     if (fwChk) fwChk.addEventListener('change', () => { compute(); loop.markDirty(); });
     compute();
-  })();
+  });
 
   /* ============================================================
      图 6-4：电时间常数 τ_e = L/R（开环自然 vs 母线压摆率限幅 vs 闭环 PI 强励）
      ============================================================ */
-  (function tauViz() {
+  window.deferLesson('cv-tau', function tauViz() {
     const s = Viz.setup('cv-tau');
     if (!s) return;
     const { cv, ctx, w: W, h: H } = s;
@@ -1438,5 +1438,5 @@
       });
     });
     computeSim();
-  })();
+  });
 })();

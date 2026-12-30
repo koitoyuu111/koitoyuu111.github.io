@@ -1,0 +1,105 @@
+.emblem{
+ --seal:url('/insignia/rhine.png');
+ display:inline-block;width:2em;aspect-ratio:1;vertical-align:middle;
+ background:currentColor;mask:var(--seal) center/contain no-repeat;pointer-events:none
+}
+/* Only the symbol at small scales. The source canvas includes generous margins and a wordmark. */
+.emblem.rl-mark{aspect-ratio:2.1;mask-size:112% auto;mask-position:center 42.5%}
+/* Swap the button's foreground and backing together, even on slow WebGL frames. */
+.rack-ui .inspect{transition:transform .18s,box-shadow .18s}
+.rack-ui .inspect:hover{box-shadow:0 6px 20px #090f1528}
+.mast .wordmark{position:relative;grid-template-columns:auto auto;column-gap:clamp(11px,1.1vw,28px);align-items:center}
+.wordmark .rl-mark{grid-row:1/3;width:clamp(56px,6.2vw,150px);background:linear-gradient(111deg,currentColor 39%,var(--accent) 49%,currentColor 59%) 100% 50% / 330% 100%}
+.wordmark:after{content:'';position:absolute;left:-6px;top:0;bottom:0;width:calc(100% - 4px);pointer-events:none;opacity:0;background:linear-gradient(currentColor 0 0) left top/6px 1px no-repeat,linear-gradient(currentColor 0 0) left top/1px 6px no-repeat,linear-gradient(currentColor 0 0) left bottom/6px 1px no-repeat,linear-gradient(currentColor 0 0) left bottom/1px 6px no-repeat}
+.wordmark:is(:hover,:focus-visible):after{opacity:.7}
+.wordmark:active .rl-mark{filter:brightness(.7)}
+body .imprint{display:flex;gap:10px;font:600 clamp(10px,.74vw,15px)/1.3 var(--mono);align-items:center;letter-spacing:.09em}
+.imprint b{font-size:.92em;opacity:.77;letter-spacing:.025em}
+.imprint .rl-mark{width:4.6em}
+.imprint span{border-left:1px solid currentColor;padding-left:9px}
+body[data-view=detail] .imprint{display:none}
+.row-info{display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:8px}
+#row-emblem{grid-row:1/3;width:clamp(33px,3vw,62px);filter:drop-shadow(0 1px 3px var(--paper))}
+.row-info small,.row-info strong{grid-column:2}
+.rack-rows .row-info{min-width:clamp(174px,15vw,360px)}
+.row-info .row-ticks{transform:translateY(-34%)}
+.row-ticks button:nth-child(2){--lag:1}
+.row-ticks button:nth-child(3){--lag:2}
+.row-ticks button:nth-child(4){--lag:3}
+.row-ticks button:nth-child(5){--lag:4}
+.row-ticks button:nth-child(6){--lag:5}
+.axis-list b .emblem{position:absolute;left:calc(100% + 2vw);width:3.75vw;top:50%;transform:translateY(-50%);opacity:.72}
+.axis-list a.active b .emblem{opacity:1}
+.record-head{position:relative;isolation:isolate}
+.document-seal{position:absolute;z-index:-1;right:5%;top:0;width:min(38%,245px);opacity:.052}
+.record-work .equipment .emblem{width:2.3em;vertical-align:middle;margin-right:.72em}
+.station-nav strong:before{content:'';display:inline-block;vertical-align:middle;background:repeating-linear-gradient(110deg,var(--accent-text) 0 3px,transparent 3px 6px);clip-path:polygon(20% 0,100% 0,80% 100%,0 100%);width:24px;height:15px;margin-right:10px}
+@media(max-height:600px) and (min-width:768px) and (orientation:landscape){
+ .rack-ui .rack-rows{bottom:11%}
+ .rack-ui .lab-links{bottom:1.5%;left:50%;transform:translateX(-50%)}
+ body .imprint{bottom:3.5%}
+}
+.station-entry{display:none}
+@media(max-width:767px),(orientation:portrait){
+ body .imprint,.axis-list b .emblem{display:none}
+ .wordmark .rl-mark{width:40px}
+ .mast .wordmark{column-gap:9px}
+ .rack-rows .row-info{min-width:min(55vw,220px);column-gap:3px}
+ .rack-ui .rack-rows>button{width:44px}
+ .row-info .row-ticks button{padding:14px 0}
+ .row-info .row-ticks{gap:2px}
+ #row-emblem{width:30px}
+}
+@media(max-width:360px){
+ .mast .wordmark strong{font-size:22px}
+ .mast .wordmark small{font-size:8px}
+ .mast .wordmark .rl-mark{width:33px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .wordmark .rl-mark{transition:background-position .65s,filter .14s}
+ .wordmark:after{transition:opacity .2s .35s}
+ .wordmark:is(:hover,:focus-visible) .rl-mark{background-position:0 50%}
+ .row-swap .row-info:before{
+  content:'';position:absolute;left:0;top:0;bottom:0;width:clamp(33px,3vw,62px);mask:var(--prior-seal) center/contain no-repeat;
+  background:currentColor;pointer-events:none;animation:retract-seal .15s ease-in both
+ }
+ @keyframes retract-seal{to{scale:.65;opacity:0}}
+ #stage[data-sweeping]~.imprint .rl-mark{background:linear-gradient(110deg,currentColor 41%,var(--accent) 50%,currentColor 59%) 100% 0/330% 100%;animation:emblem-light 1.6s ease-in-out both}
+ @keyframes emblem-light{to{background-position:0 0}}
+ .terminal-panel>.pair:first-child small:before{content:'';display:inline-block;width:19px;height:7px;margin-right:8px;background:repeating-linear-gradient(112deg,currentColor 0 2px,transparent 2px 4px)}
+ .searching[open] .terminal-panel:after{content:'';position:absolute;inset:0 0 auto;height:1px;pointer-events:none;background:linear-gradient(90deg,transparent,var(--accent) 24% 76%,transparent);animation:terminal-scan .58s .13s ease-out both}
+ @keyframes terminal-scan{0%{opacity:0}28%{opacity:.85}100%{opacity:0;top:100%}}
+ .row-swap #row-emblem,.axis-list .active .emblem{animation:seal-in .7s cubic-bezier(.24,.73,.25,1) both}
+ .row-swap .row-ticks button:after{animation:rail-dot .34s calc(.09s + var(--lag,0)*.052s) ease-out}
+ .rack-ui.row-swap .row-info #row-name{animation:row-in .34s .28s ease-out backwards}
+ .record-sheet .record-work{animation:folder-slide .42s cubic-bezier(.18,.71,.23,1) backwards}
+ .record-sheet .record-work:nth-child(2){animation-delay:.045s}
+ .record-sheet .record-work:nth-child(3){animation-delay:.09s}
+ .record-sheet .record-work:nth-child(n+4){animation-delay:.13s}
+ .record-head .document-seal{animation:seal-print .52s .25s backwards}
+ /* The station has its own reveal. Do not blend a second full-screen snapshot over it. */
+ :root:has(body.enter-lab)::view-transition-old(root){animation:none;opacity:0}
+ :root:has(body.enter-lab)::view-transition-new(root){animation:none;mix-blend-mode:normal}
+ .enter-lab .station-entry{
+   position:fixed;inset:0;display:grid;place-content:center;justify-items:center;z-index:20;
+   background:#0d1d30;color:#e2ecfa;
+   animation:gate 1.6s ease-in-out both;contain:layout paint
+ }
+ .station-entry .gate-bore{width:min(48vmin,320px);aspect-ratio:1;display:grid;place-items:center;position:relative}
+ .gate-bore:before{content:"";position:absolute;inset:-28%;background:radial-gradient(circle,#1e3b58,transparent 70%)}
+ .gate-bore svg{width:100%;position:absolute;color:#a9d6ff;animation:bore 1.04s .2s cubic-bezier(.27,.59,.23,1) both}
+ .station-entry .rl-mark{position:relative;width:29%}
+ .gate-scan{position:absolute;inset:49.7% 0;height:2px;background:linear-gradient(90deg,transparent,#98ddff 32%,#e5f6ff 50%,#98ddff 68%,transparent);animation:lab-scan .86s .27s cubic-bezier(.35,0,.54,1) both}
+ .gate-label{display:grid;gap:7px;text-align:center;margin-top:clamp(10px,2.7vh,32px);animation:lab-reveal .5s .21s both}
+ .gate-label small{font:600 12px var(--mono);color:#ffca83;letter-spacing:.1em}
+ .gate-label b{font-size:clamp(19px,2vw,30px);letter-spacing:.12em}
+ .gate-label span{font:11px var(--mono);letter-spacing:.18em;color:#b1cee9}
+ @keyframes lab-reveal{from{opacity:0;transform:translateY(6px)}}
+ @keyframes lab-scan{0%{opacity:0;transform:translateY(max(-23vmin,-152px)) scaleX(.25)}25%,72%{opacity:.9}50%{transform:translateY(0) scaleX(1)}100%{opacity:0;transform:translateY(min(23vmin,152px)) scaleX(.25)}}
+ @keyframes bore{from{opacity:.36;transform:rotate(-18deg) scale(.94)}to{opacity:1;transform:none}}
+ @keyframes gate{0%,71%{opacity:1}100%{opacity:0}}
+ @keyframes seal-in{0%,18%{opacity:0;clip-path:inset(0 0 100%)}70%{opacity:1;clip-path:inset(0);filter:brightness(1.5)}}
+ @keyframes rail-dot{50%{background:var(--accent);opacity:1;scale:1 2}}
+ @keyframes folder-slide{from{opacity:0;translate:18px 0}}
+ @keyframes seal-print{from{scale:1.04;opacity:0}}
+}

@@ -41,7 +41,7 @@ export function makeDiscPlate():T.BufferGeometry {
 }
 
 export const discVertex = `
-  varying vec2 st,centerNDC;
+  varying vec2 st,centerNDC,discScreen;
   varying vec3 axisVS,normalVS,radialVS;
   void main(){
     st=uv;
@@ -54,12 +54,13 @@ export const discVertex = `
       pt=instanceMatrix*pt;
     #endif
     gl_Position=projectionMatrix*modelViewMatrix*pt;
+    discScreen=gl_Position.xy;
   }
 `
 
 export const discFragment = `
   ${studioShader}
-  varying vec2 st,centerNDC;
+  varying vec2 st,centerNDC,discScreen;
   varying vec3 axisVS,normalVS,radialVS;
   uniform sampler2D imageMap,dataFace;
   uniform float readHead;
@@ -119,7 +120,9 @@ export const discFragment = `
     metal+=.17*spectrum*fan+.041*tracks;
     float coatingBand=smoothstep(.17,.31,radius)*(1.-smoothstep(.95,.982,radius));
     c+=coatingBand*returnFan*(.026+.074*coating)*guard*hasFace;
-    vec3 reflection=softbox(reflect(vec3(0.,0.,-1.),n),1.3+abs(phase)*3.);
+    vec3 ray=reflect(vec3(0.,0.,-1.),n);
+    vec3 reflection=softbox(ray,1.3+abs(phase)*3.);
+    reflection+=carriage(ray,discScreen,keyLight,probeLight)*(.47+.37*bevel);
     metal+=reflection*(.14+.41*bevel);
     c+=reflection*(.018+.056*fan)*guard;
     metal*=.70+.30*hasFace;
@@ -144,10 +147,18 @@ export const discFragment = `
     float lathe=sin(groovePhase)*resolution;
     float etched=1.-smoothstep(.0004,.0016+aa,abs(radius-.951));
     float angle=atan(p.y,p.x);
-    float cuts=smoothstep(.35,.65,cos(angle*120.))*(1.-smoothstep(.009,.016,aa));
+    float angularPitch=120.*length(fwidth(p))/max(radius,.065);
+    float cuts=smoothstep(.35,.65,cos(angle*120.))*(1.-smoothstep(1.2,3.1,angularPitch));
     float laser=etched*(.26+.74*cuts)*(.24+.65*fan);
     c+=laser*(.12+.38*spectrum)+lathe*(.014+.052*fan);
     c+=spectrum*.19*exp(-60.*abs(radius-.985))*pow(sky,3.);
+    // Narrow first-order return from the concentric recording tracks.
+    // Only a small sector meets the grating condition for each wavelength.
+    float order=abs(dot(key+vec3(0.,0.,1.),spoke));
+    vec3 split=1.-smoothstep(vec3(.014),vec3(.074+aa),abs(order-vec3(.405,.337,.286)));
+    float alignment=1.-smoothstep(.018,.115,abs(phase));
+    vec3 glint=split*alignment*coatingBand*(.48+.49*nearLight+.36*keyLight.y);
+    c+=glint*guard*hasFace*(.063+.02*tracks);
     // The separated pressing can be viewed from behind. Its unprinted
     // silver face picks up broad diffraction fans instead of mirrored text.
     if(dot(n,axisVS)<-.995){
@@ -155,7 +166,9 @@ export const discFragment = `
       vec3 foil=mix(low,high,.31+.33*sky+.21*lobe+.13*spec);
       foil+=(.11*lobe+.28*fan)*(spectrum-.24)+.019*tracks+.12*returnFan*coating;
       float stamp=texture2D(dataFace,vec2(1.-st.x,st.y)).a;
-      foil+=.024*lathe+.014*cos(radius*322.)+.019*cuts*smoothstep(.62,.91,radius);
+      float rings=cos(radius*322.)*(1.-smoothstep(1.2,3.1,473.53*aa));
+      foil+=.024*lathe+.014*rings+.019*cuts*smoothstep(.62,.91,radius);
+      foil+=glint*(.23+.045*tracks)+reflection*.064;
       foil+=.12*(1.-smoothstep(.235,.31,radius));
       foil=mix(foil,vec3(.025,.058,.083),stamp*.93);
       c=mix(hub,foil,smoothstep(.14,.155,radius));
@@ -170,6 +183,9 @@ export const discFragment = `
     // rim and inner channel transmit the tray behind them on MSAA targets.
     float substrate=max(groove,smoothstep(.980,.991,radius));
     float coverage=1.-.38*substrate*(1.-.7*bevel);
+    #ifdef GLASS_CASE
+      c=studioShoulder(c);
+    #endif
     gl_FragColor=sRGBTransferEOTF(vec4(clamp(c,0.,1.),coverage*(1.-.88*ghost)));
     #include <colorspace_fragment>
   }

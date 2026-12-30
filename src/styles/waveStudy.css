@@ -1,0 +1,58 @@
+#serial-console .wave-series{display:flex;gap:3px;min-width:0}
+.wave-series select{flex:1}
+#serial-console .wave-toggle{display:grid;place-items:center;flex:none;width:28px;padding:0;color:var(--pen);border-color:#30445f;background:#112036}
+.wave-toggle[aria-pressed=true] .wave-slash{display:none}
+#serial-console .wave-toggle[aria-pressed=false]{color:var(--muted)}
+.wave-toggle[aria-pressed=false]+select{opacity:.57}
+.wave-commands,#wave-zoom{display:flex;align-items:center;gap:4px}
+.wave-commands{margin-left:auto}
+#serial-console .wave-commands button{padding:5px 8px;line-height:18px;font-size:12px}
+#serial-console #wave-measure[aria-pressed=true]{color:#8bd4ff;border-color:#72c6ff;background:#183e5a}
+#serial-console :is(#wave-in,#wave-out){width:28px;font:16px/18px var(--mono);padding-inline:0}
+#serial-console #wave-reset{font:11px/18px var(--mono);min-width:72px}
+#serial-console .serial-plots[data-locked] canvas{touch-action:pan-y}
+#serial-console .serial-plots[data-locked] canvas:focus-visible{outline:1px solid #80c4ff;outline-offset:-1px}
+#serial-console .serial-plots[data-locked] .serial-map{row-gap:5px}
+#wave-panel{display:grid;flex:1 0 100%;min-width:0;grid-template-columns:minmax(124px,21%) minmax(0,1fr);gap:8px;background:#15283f;padding:5px 8px;border-left:2px solid #80c4ff}
+.wave-source{display:grid;gap:3px;min-width:0;align-content:center}
+#serial-console #wave-channel{width:100%;padding:2px;font-size:12px}
+#serial-console .wave-source small{font:11px/1.2 sans-serif;white-space:nowrap;color:var(--muted)}
+#wave-panel dl{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));align-items:center;margin:0}
+#wave-panel dl div{padding-inline:6px;border-left:1px solid var(--divider)}
+#wave-panel dt{font-size:11px;color:var(--muted)}
+#wave-panel dd{font:13px/1.5 var(--mono);margin:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#wave-panel dl div:first-child dt{color:#8be3ff}
+#wave-panel dl div:nth-child(2) dt{color:#ffbf77}
+@media(min-width:851px){
+ #serial-console .serial-plots[data-locked]{grid-template-rows:auto repeat(2,minmax(0,1fr))}
+}
+@media(max-width:1120px){
+ #serial-console .serial-map{column-gap:6px}
+ #serial-console .serial-map>label>select,#serial-console #serial-rate{padding-inline:4px}
+ #wave-panel{grid-template-columns:147px minmax(0,1fr)}
+ #wave-panel dl{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #wave-panel dd{font-size:12px}
+}
+@media(min-width:851px) and (max-width:985px){
+ #serial-console .serial-map{column-gap:4px}
+ #serial-console .serial-map label{gap:3px}
+ #serial-console #serial-group{width:98px}
+ #serial-console #serial-time{width:68px}
+ #serial-console #serial-rate{width:98px}
+ #serial-console .wave-commands button{padding-inline:4px}
+ #serial-console :is(#wave-in,#wave-out){width:24px}
+ #serial-console #wave-reset{min-width:62px}
+ #serial-console .serial-plot>div{padding:3px 8px}
+ #serial-console .serial-plots[data-locked]{gap:4px;padding-bottom:4px}
+}
+@media(max-width:660px){
+ #wave-panel{grid-template-columns:minmax(0,1fr);padding:5px;gap:4px}
+ .wave-source{display:flex;align-items:center;gap:7px}
+ #wave-panel dl div{padding-inline:3px}
+ #wave-panel dd{font-size:11px}
+ #serial-console .wave-commands button{padding-inline:6px}
+ #serial-console .serial-plot>div{padding:4px;gap:4px}
+ #serial-console .serial-plot b{display:none}
+ #serial-console .serial-plot>div{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #serial-console .wave-toggle{width:26px}
+}

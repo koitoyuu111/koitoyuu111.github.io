@@ -1,0 +1,4 @@
+Koitoyuu Scope 3.9.1 | Windows x64
+Git desktop/scope  64f69349d349e3fb7fdae631dd758822b35be7ef
+Portable: Koitoyuu-Scope-3.9.1-windows-x64.zip
+Source: Koitoyuu-Scope-3.9.1-source.zip

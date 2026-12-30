@@ -621,7 +621,7 @@
   /* ============================================================
      1. 图 9-1：开环强吸对齐 + 编码器方向标定 (cv-align, 860×330)
      ============================================================ */
-  (function alignViz() {
+  window.deferLesson('cv-align', function alignViz() {
     const cvObj = hwSetup('cv-align');
     if (!cvObj) return;
     const { cv, ctx, w, h } = cvObj;
@@ -922,13 +922,13 @@
       ctrl.appendChild(tb);
       ctrl.appendChild(makeSliderGrid([sInit]));
     }
-  })();
+  });
 
   /* ============================================================
      2. 图 7-1：三相逆变桥主回路（6 种换流工况 + 电位标注 + HUD）
         (cv-hbridge, 860×400)
      ============================================================ */
-  (function bridgeTopology() {
+  window.deferLesson('cv-hbridge', function bridgeTopology() {
     const cvObj = hwSetup('cv-hbridge');
     if (!cvObj) return;
     const { cv, ctx, w, h } = cvObj;
@@ -1194,13 +1194,13 @@
       });
       insertBeforeReadout(ctrl, dirSeg.el);
     }
-  })();
+  });
 
   /* ============================================================
      3. 图 7-2：自举驱动电路（电量槽 + UVLO 欠压报警 + 占空比滑块）
         (cv-bootstrap, 860×340)
      ============================================================ */
-  (function bootstrapDrive() {
+  window.deferLesson('cv-bootstrap', function bootstrapDrive() {
     const cvObj = hwSetup('cv-bootstrap');
     if (!cvObj) return;
     const { cv, ctx, w, h } = cvObj;
@@ -1488,13 +1488,13 @@
       insertBeforeReadout(ctrl, presetRow.el);
       insertBeforeReadout(ctrl, makeSliderGrid([sDuty]));
     }
-  })();
+  });
 
   /* ============================================================
      4. 图 7-3：电流采样电路 + 右侧实时采样窗口波形小图
         (cv-shunt, 860×360)
      ============================================================ */
-  (function shuntSampling() {
+  window.deferLesson('cv-shunt', function shuntSampling() {
     const cvObj = hwSetup('cv-shunt');
     if (!cvObj) return;
     const { ctx, w, h } = cvObj;
@@ -1746,13 +1746,13 @@
       mode = idx;
       loop.markDirty();
     });
-  })();
+  });
 
   /* ============================================================
      5. 图 7-4：Buck 辅助电源（可调 D & Vin + SW/iL 示波器 + 伏秒平衡）
         (cv-buck, 860×340)
      ============================================================ */
-  (function buckSupply() {
+  window.deferLesson('cv-buck', function buckSupply() {
     const cvObj = hwSetup('cv-buck');
     if (!cvObj) return;
     const { cv, ctx, w, h } = cvObj;
@@ -2015,14 +2015,14 @@
       insertBeforeReadout(ctrl, vinSeg.el);
       insertBeforeReadout(ctrl, makeSliderGrid([sDuty]));
     }
-  })();
+  });
 
   /* ============================================================
      6. 图 8-1：TIM1 中心对齐全景时序（修复采样窗宽度 & 死区标注 +
         JEOC→FOC ISR 窗口 + 浅色高对比 + 工程预设）
         (cv-tim1-timing, 880×600)
      ============================================================ */
-  (function tim1Timing() {
+  window.deferLesson('cv-tim1-timing', function tim1Timing() {
     const cvObj = hwSetup('cv-tim1-timing');
     if (!cvObj) return;
     const { cv, ctx, w, h } = cvObj;
@@ -2328,14 +2328,14 @@
       });
       insertBeforeReadout(ctrl, presetRow.el);
     }
-  })();
+  });
 
   /* ============================================================
      7. 图 8-2：PSC / ARR / CCR / CNT 联动（动态 CNT 扫描游标 +
         PWM Mode 1 vs Mode 2 + 20kHz 一键复位）
         (cv-psc-arr, 880×420)
      ============================================================ */
-  (function regConcept() {
+  window.deferLesson('cv-psc-arr', function regConcept() {
     const cvObj = hwSetup('cv-psc-arr');
     if (!cvObj) return;
     const { cv, ctx, w, h } = cvObj;
@@ -2549,14 +2549,14 @@
       insertBeforeReadout(ctrl, modeSeg.el);
       insertBeforeReadout(ctrl, presetRow.el);
     }
-  })();
+  });
 
   /* ============================================================
      8. 图 8-3：三相逆变桥 + 真实 SVPWM 开关状态时间轴
         （修复三线重叠 & 颜色快照 + 电角度 θe / 调制度 m 滑块）
         (cv-bridge-mos, 880×450)
      ============================================================ */
-  (function bridgeMOS() {
+  window.deferLesson('cv-bridge-mos', function bridgeMOS() {
     const cvObj = hwSetup('cv-bridge-mos');
     if (!cvObj) return;
     const { cv, ctx, w, h } = cvObj;
@@ -2814,14 +2814,14 @@
       insertBeforeReadout(ctrl, presetRow.el);
       insertBeforeReadout(ctrl, makeSliderGrid([sTheta, sMod]));
     }
-  })();
+  });
 
   /* ============================================================
      9. 图 8-4：电流采集链路（多硬件规格预设 + 满量程/LSB联动 +
         削顶饱和提示 + 高对比度排版）
         (cv-curr-chain, 880×360)
      ============================================================ */
-  (function currChain() {
+  window.deferLesson('cv-curr-chain', function currChain() {
     const cvObj = hwSetup('cv-curr-chain');
     if (!cvObj) return;
     const { cv, ctx, w, h } = cvObj;
@@ -3051,13 +3051,13 @@
       ], key => applySpec(key));
       insertBeforeReadout(ctrl, presetRow.el);
     }
-  })();
+  });
 
   /* ============================================================
      10. 图 8-5：三环分频调度 + PC13 示波器探针 + CPU 负载告警
          (cv-sched, 880×330)
      ============================================================ */
-  (function sched() {
+  window.deferLesson('cv-sched', function sched() {
     const cvObj = hwSetup('cv-sched');
     if (!cvObj) return;
     const { cv, ctx, w, h } = cvObj;
@@ -3236,5 +3236,5 @@
       insertBeforeReadout(ctrl, presetRow.el);
       insertBeforeReadout(ctrl, makeSliderGrid([sIsr]));
     }
-  })();
+  });
 })();

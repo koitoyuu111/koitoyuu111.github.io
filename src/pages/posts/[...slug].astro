@@ -1,10 +1,12 @@
 ---
+import {sealFor} from '../../lib/insignia'
 import { getCollection, type CollectionEntry } from "astro:content";
 import readingTime from "reading-time";
 import Shell from "../../layouts/Shell.astro";
 import { getCode, library } from "../../lib/library";
 import "katex/dist/katex.min.css";
 import "../../styles/article.css";
+import "../../styles/notes.css";
 
 type Entry = CollectionEntry<"posts">;
 interface Props { entry: Entry; series: Entry[] }
@@ -33,6 +35,9 @@ const code = entry.data.archiveCode || getCode(entry.slug);
 const records = (await library()).filter(record => record.slug !== "foc");
 const next = records[(records.findIndex(record => record.slug === entry.slug) + 1) % records.length];
 const github = entry.body.match(/https:\/\/github\.com\/[\w.-]+(?:\/[\w.-]+)?/)?.[0];
+const attachments = entry.slug === '2026-foc-4310-bldc'
+  ? [...entry.body.matchAll(/\[(嘉立创 EDA 专业版工程|控制算法目录|启动逻辑)\]\((https:\/\/github\.com\/[^)]+)\)/g)]
+  : [];
 const commentsId = import.meta.env.PUBLIC_GISCUS_CATEGORY_ID;
 const url = new URL(Astro.url.pathname, Astro.site).href;
 const structured = {
@@ -63,7 +68,7 @@ const structured = {
       <a href="#license"><small>03</small><span>{commentsId ? "COMMENTS" : "LICENSE"} / </span>{commentsId ? "评论" : "转载许可"}</a>
     </nav>
     <div class="record-inner">
-      <header class="record-head">
+      <header class="record-head"><i class="emblem document-seal" style={'--seal:url('+sealFor(Astro.params.slug??'')+')'} aria-hidden="true"></i>
         <div class="record-meta" data-pagefind-ignore>
           <span>ID · {code}</span>
           <button type="button" data-like={entry.slug} aria-pressed="false" aria-label="喜欢这篇文章" title="喜欢这篇文章">
@@ -95,6 +100,37 @@ const structured = {
           {tags.map(tag => <a href={"/archive/tag/" + encodeURIComponent(tag) + "/"}>{tag}</a>)}
         </div>
       </header>
+      {attachments.length>0 && <nav class="study-links" aria-label="4310 实验" data-pagefind-ignore>
+        <a href="/foc/?tab=motor">电机控制实验室 · 4310 检视 ↗</a>
+        <a href="/foc/?tab=scope&t=1">Scope · 1 秒处的速度阶跃 ↗</a>
+      </nav>}
+      <details class="field-notes" data-pagefind-ignore data-edition={date(updated ?? published)}>
+        <summary>阅读工具　/　批注 <span data-count>0</span> · 离线保存</summary>
+        <p>选中正文后点击「批注」或按 Alt + N。笔记仅保存在此浏览器。</p>
+        <div class="note-actions">
+          <select data-filter aria-label="按分类筛选笔记"></select>
+          <button data-export>导出 Markdown</button>
+          <button data-rewind>回到开头</button>
+        </div>
+        <ol data-notes></ol>
+        <p role="status" data-note-status></p>
+        <div class="note-actions">
+          <button data-offline>保存本篇供离线阅读</button>
+          <button data-evict hidden>移除离线副本</button>
+        </div>
+        <p role="status" data-offline-status></p>
+      </details>
+      <dialog id="note-editor" data-pagefind-ignore aria-labelledby="note-title">
+        <form method="dialog">
+          <strong id="note-title">档案批注</strong>
+          <blockquote></blockquote>
+          <label>分类<input maxlength="24" name="group" list="note-groups" placeholder="未分类"/></label>
+          <datalist id="note-groups"></datalist>
+          <label>笔记<textarea name="memo" maxlength="2000" rows="4" placeholder="留空仅划线" autofocus></textarea></label>
+          <div class="note-actions"><button value="save">保存</button><button value="cancel">取消</button></div>
+        </form>
+      </dialog>
+      <button hidden id="ink-add" data-pagefind-ignore>＋ 批注</button>
       <div class="record-prose"><Content /></div>
       <footer class="record-end" data-pagefind-ignore>
         <section id="project">
@@ -110,6 +146,8 @@ const structured = {
           </ol>}
           <div class="record-links">
             {github && <a href={github} target="_blank" rel="noopener noreferrer">GitHub ↗</a>}
+            {attachments.map(([,name,href])=><a href={href} target="_blank" rel="noopener noreferrer">{name} ↗</a>)}
+            {attachments.length>0 && <a href="/foc/?tab=scope">上位机与示例下载 ↗</a>}
             <a href="/gallery/">实拍相册 ↗</a>
             <a href="/archive/">全部归档 ↗</a>
           </div>

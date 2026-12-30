@@ -10,7 +10,8 @@
      放在这里而不是 CSS 之后，是因为下面那个 jsdelivr 的 KaTeX 样式表会阻塞解析，
      放后面会让「揭晓」被拖慢好几秒。 -->
 <script src="js/blog-theme.js?v=20261212a"></script>
-<title>FOC 学习站 v3.0 — 磁场定向控制：从直觉到实战</title>
+<script>if (window.frameElement?.closest("body.enter-lab")) document.documentElement.classList.add("course-intro")</script>
+<title>电机驱动与控制实验室 · BLDC、PMSM 与磁场定向控制</title>
 <link rel="stylesheet" href="vendor/katex/katex.min.css">
 <script defer src="vendor/katex/katex.min.js"></script>
 <script defer src="vendor/katex/contrib/auto-render.min.js"
@@ -18,7 +19,35 @@
 <link rel="stylesheet" href="css/style.css?v=20261212a">
 <!-- 博客集成工具层：搜索定位 / 网页缩放 / 宽表格滚动（放在最后以便覆盖） -->
 <link rel="stylesheet" href="css/foc-tools.css?v=20261212a">
-<script defer src="js/foc-tools.js?v=20261212a"></script>
+<style>
+  .course-intro section.chapter:not(#ch0),.course-intro .site-footer{display:none}
+  #sidebar .logo{font-size:16px;letter-spacing:.01em}
+  #sidebar .nav-sub,.drive-series{font:600 11px/1.6 Consolas,monospace;letter-spacing:.1em}
+  .drive-series{color:var(--accent);margin-bottom:7px}
+  #ch0>h1{font-size:clamp(22px,2.2vw,34px);line-height:1.32;letter-spacing:.01em}
+  #ch0 .mp-name{padding-right:28px}
+  #ch0 .mp-num{font:600 17px/1.5 Consolas,monospace;opacity:.65;top:14px}
+  #ch0 .mp-card{border-left-width:2px}
+  #ch0 .mp-card:last-child{grid-column:1/-1}
+  #ch0 .mp-card .mp-chs{line-height:1.6}
+  #ch0 .mp-go{margin-top:8px}
+  #ch0 .mp-sub a{color:var(--accent);text-underline-offset:3px}
+  @media(max-width:900px){
+    #sidebar,body.nav-collapsed #sidebar{transform:translateX(-100%);padding-top:58px}
+    body.nav-open #sidebar{transform:none}
+    #content,body.nav-collapsed #content{margin-left:0;padding-inline:16px}
+    #btn-toc-toggle,body.nav-collapsed #btn-toc-toggle{top:6px;left:8px;bottom:auto;height:34px;width:36px;font-size:0}
+    #btn-toc-toggle:after{content:"目录";font-size:12px}
+    .nav-open #btn-toc-toggle:after{content:"收起"}
+    #btn-settings{top:6px;right:8px;height:34px;width:34px}
+    #settings-panel{top:48px;max-width:calc(100vw - 24px)}
+    #foc-tools{right:50px;top:6px}
+    #ch0{padding-top:58px}
+    #ch0>h1{font-size:clamp(20px,5.8vw,25px);text-wrap:balance}
+    #ch0 .mp-card{padding:13px 15px}
+    .drive-series{font-size:clamp(10px,2.8vw,11px);letter-spacing:.07em}
+  }
+</style>
 </head>
 <body>
 
@@ -53,123 +82,121 @@
 
 <!-- ============ 侧边导航 ============ -->
 <nav id="sidebar">
-  <div class="logo">⚡ FOC 学习站<span class="ver">v3.0</span></div>
-  <div class="nav-sub">磁场定向控制 · 从直觉到实战</div>
+  <div class="logo">电机驱动与控制实验室<span class="ver">v3.0</span></div>
+  <div class="nav-sub">ELECTRIC DRIVES / FOC</div>
   <ul id="toc">
-    <li class="toc-switch"><a href="#ch1" title="算法基石 · 从直觉到三环闭环">①</a><a href="#ch9" title="电机建模与参数解析">②</a><a href="#ch7" title="硬件、外设与有感落地">③</a><a href="#ch12" title="无感控制 · 从符号到 SMO+PLL">④</a><a href="#ch14" title="工程复盘 · 4310 实战踩坑">⑤</a></li>
+    <li class="toc-switch"><a href="#ch1" title="旋转磁场与矢量控制">①</a><a href="#ch9" title="电机建模与参数辨识">②</a><a href="#ch7" title="功率变换与有感控制">③</a><a href="#ch12" title="无位置传感器控制">④</a><a href="#ch14" title="实验验证与工程案例">⑤</a></li>
     <li data-ch="0"><a href="#ch0">导论 · 为什么需要 FOC</a></li>
-    <li class="toc-group">① 算法基石 · 从直觉到三环闭环</li>
+    <li class="toc-group">① 旋转磁场与矢量控制</li>
     <li data-ch="1"><a href="#ch1">第 1 章 · 电机与磁场的直觉</a></li>
     <li data-ch="2"><a href="#ch2">第 2 章 · Clarke 变换</a></li>
     <li data-ch="3"><a href="#ch3">第 3 章 · Park 变换与 dq 轴</a></li>
     <li data-ch="4"><a href="#ch4">第 4 章 · SVPWM：8 个开关变任意电压</a></li>
     <li data-ch="5"><a href="#ch5">第 5 章 · 完整 FOC 双闭环与 PI 整定</a></li>
-    <li class="toc-group">② 电机建模与参数解析</li>
+    <li class="toc-group">② 电机建模与参数辨识</li>
     <li data-ch="9"><a href="#ch9">第 6 章 · 电机建模与参数详解</a></li>
-    <li class="toc-group">③ 硬件、外设与有感落地</li>
+    <li class="toc-group">③ 功率变换与有感控制</li>
     <li data-ch="7"><a href="#ch7">第 7 章 · 驱动板硬件拓扑</a></li>
     <li data-ch="8"><a href="#ch8">第 8 章 · STM32G4 外设实战</a></li>
-    <li data-ch="6"><a href="#ch6">第 9 章 · 有感系统启动、校准、保护与面试突击</a></li>
-    <li class="toc-group">④ 无感控制 · 从符号到 SMO+PLL</li>
+    <li data-ch="6"><a href="#ch6">第 9 章 · 有感启动、校准与故障保护</a></li>
+    <li class="toc-group">④ 无位置传感器控制</li>
     <li data-ch="12"><a href="#ch12">第 10 章 · 无感符号与参数口径总表</a></li>
     <li data-ch="10"><a href="#ch10">第 11 章 · 从有感到无感：观测器全景与低速方案</a></li>
     <li data-ch="13"><a href="#ch13">第 12 章 · SMO + PLL 全流程推导与 C 实现</a></li>
     <li data-ch="11"><a href="#ch11">第 13 章 · 无感公式推导百科手册</a></li>
-    <li class="toc-group">⑤ 工程复盘 · 4310 实战踩坑</li>
-    <li data-ch="14"><a href="#ch14">第 14 章 · 24V 4310 工程总结与踩坑手册</a></li>
+    <li class="toc-group">⑤ 实验验证与工程案例</li>
+    <li data-ch="14"><a href="#ch14">第 14 章 · 24 V 4310 电机驱动系统验证</a></li>
   </ul>
 </nav>
-<button id="btn-toc-toggle" title="收起目录">«</button>
+<button id="btn-toc-toggle" aria-label="切换章节目录" title="切换章节目录">«</button>
 
 <!-- ============ 主内容区 ============ -->
 <main id="content">
 
 <!-- ==================== 导论 ==================== -->
 <section class="chapter" id="ch0">
-  <h1>FOC 学习站</h1>
+  <div class="drive-series">BLDC　/　PMSM　·　FIELD-ORIENTED CONTROL</div>
+  <h1>无刷电机驱动与磁场定向控制</h1>
 <div class="mod-portal">
   <div class="mp-head">
-    <div class="mp-title">从哪个板块开始？</div>
-    <div class="mp-sub">全站 15 章按内容分成 5 个板块，点一张卡片直接进入；不确定就从①顺着读，想看真机调试血泪史直接进⑤。</div>
+    <div class="mp-title">课程路线</div>
+    <div class="mp-sub">从<a href="#s-ch1-5">BLDC 与 PMSM 的反电动势波形</a>入手，比较六步换相与磁场定向控制（FOC），结合实测波形分析闭环响应。</div>
   </div>
   <div class="mp-grid">
     <a class="mp-card" href="#ch1">
-      <span class="mp-num">①</span>
-      <span class="mp-name">算法基石 · 从直觉到三环闭环</span>
-      <span class="mp-desc">先建立物理直觉，再做两次坐标变换，用 SVPWM 把电压「变」出来，最后串成完整的双闭环与 PI 整定。</span>
-      <span class="mp-chs">第 1~5 章 · 磁场直觉 / Clarke / Park / SVPWM / 双闭环与 PI</span>
-      <span class="mp-go">进入板块 ① →</span>
+      <span class="mp-num">01</span>
+      <span class="mp-name">旋转磁场与矢量控制</span>
+      <span class="mp-desc">观察三相绕组合成的旋转磁场，推导 Clarke 与 Park 变换，分析空间矢量调制和电流、速度双闭环。</span>
+      <span class="mp-chs">第 1–5 章 · 坐标变换 / SVPWM / PI 整定</span>
+      <span class="mp-go">查看章节 →</span>
     </a>
     <a class="mp-card" href="#ch9">
-      <span class="mp-num">②</span>
-      <span class="mp-name">电机建模与参数解析</span>
-      <span class="mp-desc">参数不是孤立的数字表，而是三套电压方程里的系数。先立 abc→αβ→dq 模型，再逐项拆口径、电压预算与参数辨识。</span>
-      <span class="mp-chs">第 6 章 · 6.0 建模 / 6.1 参数全景 / 6.3 口径 / 6.9 辨识</span>
-      <span class="mp-go">进入板块 ② →</span>
+      <span class="mp-num">02</span>
+      <span class="mp-name">电机建模与参数辨识</span>
+      <span class="mp-desc">对照 abc、αβ 和 dq 坐标系下的电压方程，分析相电阻、轴电感与永磁磁链对电流响应和转速范围的影响。</span>
+      <span class="mp-chs">第 6 章 · PMSM 模型 / 电压裕量 / 参数辨识</span>
+      <span class="mp-go">查看章节 →</span>
     </a>
     <a class="mp-card" href="#ch7">
-      <span class="mp-num">③</span>
-      <span class="mp-name">硬件、外设与有感落地</span>
-      <span class="mp-desc">从算法到板子跑通：驱动板功率拓扑、STM32G4 定时器/双 ADC 注入/三环调度，再到有感启动、校准、保护与面试突击。</span>
-      <span class="mp-chs">第 7~9 章 · 驱动板硬件 / G4 外设 / 有感启动校准与面试</span>
-      <span class="mp-go">进入板块 ③ →</span>
+      <span class="mp-num">03</span>
+      <span class="mp-name">功率变换与有感控制</span>
+      <span class="mp-desc">沿逆变器、采样电路和编码器追踪信号，结合 STM32G4 的定时器与双 ADC，分析采样同步、角度校准和闭环调度。</span>
+      <span class="mp-chs">第 7–9 章 · 功率级 / 电流采样 / 位置反馈</span>
+      <span class="mp-go">查看章节 →</span>
     </a>
     <a class="mp-card" href="#ch12">
-      <span class="mp-num">④</span>
-      <span class="mp-name">无感控制 · 从符号到 SMO+PLL</span>
-      <span class="mp-desc">先统一无感符号与 4310 口径，再看观测器全景与低速方案，接着精推 SMO+PLL 直到 C 代码，最后配完整公式百科随查。</span>
-      <span class="mp-chs">第 10~13 章 · 符号总表 / 观测器全景 / SMO+PLL / 公式百科</span>
-      <span class="mp-go">进入板块 ④ →</span>
+      <span class="mp-num">04</span>
+      <span class="mp-name">无位置传感器控制</span>
+      <span class="mp-desc">比较不同转速下的位置估算方法，推导滑模观测器（SMO）与锁相环（PLL），分析离散实现中的误差与补偿。</span>
+      <span class="mp-chs">第 10–13 章 · 反电动势 / SMO / PLL / 低速估算</span>
+      <span class="mp-go">查看章节 →</span>
     </a>
     <a class="mp-card" href="#ch14">
-      <span class="mp-num">⑤</span>
-      <span class="mp-name">工程复盘 · 4310 实战踩坑</span>
-      <span class="mp-desc">STSPIN32G4 + 4310 电机从画板焊接、采样标定、齿槽补偿到 I/F→SMO 丝滑切换与 USB OTA 的全部实测数据与避坑清单。</span>
-      <span class="mp-chs">第 14 章 · 硬件复盘 / 电流环 / 齿槽 / I-F切SMO / 实测波形</span>
-      <span class="mp-go">进入板块 ⑤ →</span>
+      <span class="mp-num">05</span>
+      <span class="mp-name">实验验证与工程案例</span>
+      <span class="mp-desc">以 STSPIN32G4 驱动的 24 V 4310 外转子电机为例，对照实测波形，分析采样标定、齿槽转矩补偿与 I/F 启动向无感闭环的切换过程。</span>
+      <span class="mp-chs">第 14 章 · 驱动板设计 / 采样标定 / 闭环切换 / 实测波形</span>
+      <span class="mp-go">查看章节 →</span>
     </a>
   </div>
 </div>
 
 <div class="chap-intro">
-  <div class="ci-title">📖 本章导读</div>
-  <p class="ci-goal"><strong>定位</strong>：全站总览：FOC 到底在解决什么问题、为什么需要坐标变换，以及这份材料怎么用。</p>
+  <div class="ci-title">导论</div>
+  <p class="ci-goal">无刷直流电机（BLDC）与永磁同步电机（PMSM）有哪些区别？如何把转矩指令转换为三相绕组中的电流？从转子位置、坐标变换到逆变器输出，本章介绍 FOC 的信号路径。</p>
   <div class="ci-map"><span class="ci-label">本节地图</span> <a href="#s-ch0-1">为什么需要 FOC？</a> <a href="#s-ch0-2">本站路线图</a> <a href="#s-ch0-3">如何使用本站</a></div>
-  <p class="ci-howto"><strong>读法</strong>：先花 10 分钟读完这页，再按五阶段顺着读：第 1~5 章打算法基石，第 6 章立电机模型与参数口径，第 7~9 章落到硬件与有感闭环，第 10~13 章攻克无感观测器，第 14 章对照真机踩坑复盘。</p>
+  <p class="ci-howto">课程共 15 章。第 1–6 章介绍控制原理与电机模型，第 7–13 章讨论硬件实现和转子位置反馈，第 14 章提供工程案例与实验记录。</p>
 </div>
 
-  <p class="lead">磁场定向控制（Field-Oriented Control）是现代电机控制的基石。本站用<strong>可视化动画 + 数学推导 + 底层分析 + 代码实战</strong>四位一体的方式，带你从「为什么」一路走到「怎么写」。</p>
-
   <h2 id="s-ch0-1">为什么需要 FOC？</h2>
-  <p>想象你在骑一辆双人自行车，但你的搭档（电机转子）一直在转圈。你踩下去的力（电流）只有<strong>垂直于他与你的连线方向</strong>的分量才能产生推进力（转矩），其余分量只是在把他往你身上推或拉开（无用甚至有害）。</p>
-  <p>FOC 做的事就是：<strong>实时算出搭档此刻转到哪个角度，然后精准地只踩"垂直方向"那一脚</strong>。在电机里：</p>
+  <p>三相绕组中的电流随转子位置周期性变化。磁场定向控制利用测量或估算得到的电角度，将定子电流投影到与转子磁链同步旋转的 dq 坐标系。</p>
   <ul>
-    <li><strong>d 轴（直轴）</strong>：沿着转子磁场方向 —— 控制磁链（励磁）</li>
-    <li><strong>q 轴（交轴）</strong>：垂直于转子磁场方向 —— 控制转矩</li>
+    <li><strong>d 轴（直轴）</strong>沿转子永磁磁链方向，直轴电流影响合成磁链。</li>
+    <li><strong>q 轴（交轴）</strong>与 d 轴正交，交轴电流参与产生电磁转矩。</li>
   </ul>
-  <p>把三相交流电"变换"到跟随转子旋转的 dq 坐标系后，交流量就变成了直流量，于是可以用最经典的 <strong>PI 控制器</strong>分别精准控制励磁和转矩。这就是 FOC 的核心思想。</p>
+  <p>在正弦稳态下，dq 电流分量近似恒定。电流调节器根据给定值与反馈值的偏差计算电压指令，经逆变换和空间矢量脉宽调制（SVPWM）生成逆变器的开关信号。</p>
 
   <h2 id="s-ch0-2">本站路线图</h2>
   <div class="roadmap">
-    <div class="road-group">① 算法基石 · 从直觉到三环闭环</div>
+    <div class="road-group">① 旋转磁场与矢量控制</div>
     <div class="road-item"><span class="road-num">1</span><div><b>电机与磁场的直觉</b><br>用动画建立「旋转磁场拖动转子」的物理直觉</div></div>
     <div class="road-item"><span class="road-num">2</span><div><b>Clarke 变换</b><br>三相 → 两相静止坐标系，化简的第一步</div></div>
     <div class="road-item"><span class="road-num">3</span><div><b>Park 变换与 dq 轴</b><br>两相静止 → 旋转 dq 坐标系，交流变直流</div></div>
     <div class="road-item"><span class="road-num">4</span><div><b>SVPWM</b><br>只会「通/断」的开关，怎么变出任意方向的电压</div></div>
     <div class="road-item"><span class="road-num">5</span><div><b>完整 FOC 双闭环与 PI 整定</b><br>电流环/速度环、解耦前馈、PI 调节与嵌入式 C 实战</div></div>
-    <div class="road-group">② 电机建模与参数解析</div>
+    <div class="road-group">② 电机建模与参数辨识</div>
     <div class="road-item"><span class="road-num">6</span><div><b>电机建模与参数详解</b><br>abc→αβ→dq 三套方程、Kt/Ke/ψf 口径、电压预算与参数辨识</div></div>
-    <div class="road-group">③ 硬件、外设与有感落地</div>
+    <div class="road-group">③ 功率变换与有感控制</div>
     <div class="road-item"><span class="road-num">7</span><div><b>驱动板硬件拓扑</b><br>三相逆变桥、自举供电、分流采样链与辅助电源</div></div>
     <div class="road-item"><span class="road-num">8</span><div><b>STM32G4 外设实战</b><br>TIM1 中心对齐与 CH4 扳机、双 ADC 注入、三环调度</div></div>
-    <div class="road-item"><span class="road-num">9</span><div><b>有感系统启动、校准、保护与面试突击</b><br>上电自检、角度对齐、故障保护、嵌入式要点与高频面试题</div></div>
-    <div class="road-group">④ 无感控制 · 从符号到 SMO+PLL</div>
+    <div class="road-item"><span class="road-num">9</span><div><b>有感启动、校准与故障保护</b><br>上电自检、角度对齐、故障保护、嵌入式要点与高频面试题</div></div>
+    <div class="road-group">④ 无位置传感器控制</div>
     <div class="road-item"><span class="road-num">10</span><div><b>无感符号与参数口径总表</b><br>下标上标、电气/机械/控制量、观测器/HFI 专用符号与 4310 典型值速查</div></div>
     <div class="road-item"><span class="road-num">11</span><div><b>从有感到无感：观测器全景与低速方案</b><br>信息缺口、BEMF 观测器统一理论、atan2/PLL/CORDIC、I/F 与 HFI、六个杀手与 C 框架</div></div>
     <div class="road-item"><span class="road-num">12</span><div><b>SMO + PLL 全流程推导与 C 实现</b><br>滑模面/到达条件/等效控制 + 二阶锁相环归一化整定，含 Ts=50 µs 离散化与 4310 实装代码</div></div>
     <div class="road-item"><span class="road-num">13</span><div><b>无感公式推导百科手册</b><br>坐标变换、PMSM 模型、龙伯格/滑模/PLL/MRAS/磁链、I-F 与 HFI、误差补偿与参数辨识</div></div>
-    <div class="road-group">⑤ 工程复盘 · 4310 实战踩坑</div>
-    <div class="road-item"><span class="road-num">14</span><div><b>24V 4310 工程总结与踩坑手册</b><br>STSPIN32G4 硬件/PCB 复盘、采样标定、齿槽补偿、I/F→SMO 切换实测波形与 USB OTA</div></div>
+    <div class="road-group">⑤ 实验验证与工程案例</div>
+    <div class="road-item"><span class="road-num">14</span><div><b>24 V 4310 电机驱动系统验证</b><br>STSPIN32G4 硬件/PCB 复盘、采样标定、齿槽补偿、I/F→SMO 切换实测波形与 USB OTA</div></div>
   </div>
 
   <h2 id="s-ch0-3">如何使用本站</h2>
@@ -1806,7 +1833,7 @@ int main(void) {
   </div>
 </section>
 
-<!-- ==================== ③ 硬件、外设与有感落地 · 第 7 章 ==================== -->
+<!-- ==================== ③ 功率变换与有感控制 · 第 7 章 ==================== -->
 <section class="chapter" id="ch7">
   <h1>第 7 章 · 驱动板硬件拓扑</h1>
 <div class="chap-intro">
@@ -2352,7 +2379,7 @@ HAL_RCCEx_CRSConfig(&amp;crs);</code></pre>
 
 <!-- ==================== 第 9 章 · 有感启动/校准/保护与面试（id=ch6） ==================== -->
 <section class="chapter" id="ch6">
-  <h1>第 9 章 · 有感系统启动、校准、保护与面试突击</h1>
+  <h1>第 9 章 · 有感启动、校准与故障保护</h1>
 <div class="chap-intro">
   <div class="ci-title">📖 本章导读<span class="ci-mod">板块 ③ 硬件与有感</span></div>
   <p class="ci-goal"><strong>定位</strong>：从零到转起来：启动流程、编码器校准（以 MT6701 为例）、无感入门、保护与嵌入式要点。</p>
@@ -5850,9 +5877,9 @@ K_t = 1.5 p ψ_f</code></pre>
 <p><em>本章是全站无感推导符号最完整的一篇，建议配合<a href="#ch12">第 10 章（无感符号总表）</a>与仿真模型逐节核对；特别是 4.2 节 HFI 与 5.2 节死区补偿的符号方向，务必用实测波形校验。</em></p>
 </section>
 
-<!-- ==================== ⑤ 工程复盘 · 第 14 章 · 24V 4310 工程总结与踩坑手册 ==================== -->
+<!-- ==================== ⑤ 工程复盘 · 第 14 章 · 24 V 4310 电机驱动系统验证 ==================== -->
 <section class="chapter" id="ch14">
-  <h1>第 14 章 · 24V 4310 工程总结与踩坑手册</h1>
+  <h1>第 14 章 · 24 V 4310 电机驱动系统验证</h1>
 <div class="chap-intro">
   <div class="ci-title">📖 本章导读<span class="ci-mod">板块 ⑤ 工程复盘</span></div>
   <p class="ci-goal"><strong>定位</strong>：24V 4310 + STSPIN32G4 双模 FOC 控制器从画板焊接、采样标定、有感闭环/齿槽补偿、I/F→SMO 无感切换到实测验收与 USB OTA 的完整真机复盘。</p>
@@ -5991,7 +6018,7 @@ K_t = 1.5 p ψ_f</code></pre>
 </section>
 
 <footer class="site-footer">
-  <p><b>v3.0</b> · FOC 学习站 · 用视觉、推导与代码理解磁场定向控制 · 建议使用 Chrome/Edge 浏览</p>
+  <p><b>v3.0</b> · 电机驱动与控制实验室 · BLDC / PMSM / FOC</p>
   <p class="ver-note">本版更新：<b>全站 15 章按由浅入深五阶段路线重构</b>（①算法基石 → ②电机建模与参数 → ③硬件/外设/有感落地 → ④无感控制从符号表到 SMO+PLL 与百科推导 → ⑤24V 4310 真机工程复盘）；<b>全量勘误与口径统一</b>（修正 SVPWM 投影/过调制、电机建模磁链与转矩、SMO/龙伯格/PLL/磁链/I-F/HFI/死区补偿公式与 C 代码符号、全站交叉引用与 KaTeX 排版）；引入统一可视化内核 <code>viz-core.js</code>，完整保留全部 37 个交互式 Canvas 动图。</p>
 </footer>
 
@@ -6003,14 +6030,18 @@ K_t = 1.5 p ψ_f</code></pre>
   <div id="lightbox-hint">点击任意处或按 Esc 关闭</div>
 </div>
 
-<script defer src="js/perf.js?v=20261212a"></script>
-<script defer src="js/viz-core.js?v=20261212a"></script>
-<script defer src="js/main.js?v=20261212a"></script>
-<script defer src="js/viz-hw.js?v=20261212a"></script>
-<script defer src="js/params.js?v=20261212a"></script>
-<script defer src="js/wugan.js?v=20261212a"></script>
-<script defer src="js/smo.js?v=20261212a"></script>
+<template id="course-modules">
+<script defer src="js/foc-tools.js?v=20261212a"></script>
+<script defer src="js/perf.js?v=20261216c"></script>
+<script defer src="js/viz-core.js?v=20261216c"></script>
+<script defer src="js/main.js?v=20261216c"></script>
+<script defer src="js/viz-hw.js?v=20261216c"></script>
+<script defer src="js/params.js?v=20261216c"></script>
+<script defer src="js/wugan.js?v=20261216c"></script>
+<script defer src="js/smo.js?v=20261216c"></script>
 <script defer src="js/toc.js?v=20261212a"></script>
 <script defer src="js/cursor.js?v=20261212a"></script>
+</template>
+<script defer src="js/course-start.js?v=1"></script>
 </body>
 </html>

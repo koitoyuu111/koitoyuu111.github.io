@@ -7,7 +7,7 @@ const specs:Record<string,string[]> = {
  '2026-dianti-d':['RL-2026-D','reticle','#354971','电赛 D 题','云台视觉追踪','2026 电赛校赛 · 圆弧协同控制','STM32F407  /  K230  /  CAN'],
  '2025-gks-robot':['RL-2025-GKS','hex','#795a2c','广东工科赛','排爆机器人系统','2025 广东工科赛','STM32F407  /  K230  /  AI 视觉'],
  'bluetooth-controller':['RL-2026-BT','signal','#31574c','蓝牙手柄','STM32 蓝牙手柄','自定义协议与无线通信','STM32F103  /  ADC  /  DMA'],
- foc:['RL-FOC-LAB','foc','#44395c','FOC 交互实验室','FOC 交互学习站','磁场定向控制 · 从直觉到实战','Clarke  /  Park  /  SVPWM'],
+ foc:['RL-FOC-LAB','foc','#44395c','电机控制实验室','电机驱动与控制实验室','无刷电机原理与磁场定向控制','BLDC  /  PMSM  /  FOC  /  SVPWM'],
  'about-me':['RL-000-ME','seal','#413737','こいとゆう','关于我','好きこそものの上手なれ','嵌入式  /  机器视觉  /  个人档案']
 }
 export const getCode=(slug:string)=>specs[slug]?.[0]??'RL-'+Array.from(slug).reduce((s,c)=>Math.imul(s,31)+c.charCodeAt(0)|0,609).toString(36).replace('-','').toUpperCase()
@@ -24,7 +24,7 @@ export async function library(){
     tech:spec?.[6]??tags.slice(0,3).join('  /  '),description:data.description||'',size:(body||'').replace(/\s/g,'').length}
  })
  const [code,motif,color,label,name,sub,tech]=specs.foc
- records.push({slug:'foc',href:'/foc/',title:name,name,revision:'2026-08-01',date:'2026-08-01',tags:['FOC','电机'],code,motif,color,label,sub,tech,description:'15 章课程，37 个交互演示。从旋转磁场到无感控制。',size:0})
+ records.push({slug:'foc',href:'/foc/',title:name,name,revision:'2026-08-01',date:'2026-08-01',tags:['FOC','电机','BLDC','PMSM','磁场定向控制'],code,motif,color,label,sub,tech,description:'从六步换相与旋转磁场，到矢量控制、参数辨识和无位置传感器控制。含交互课程、波形分析与同步回放。',size:0})
  const order=Object.keys(specs)
  return records.sort((a,b)=>order.indexOf(a.slug)-order.indexOf(b.slug))
 }
@@ -33,6 +33,6 @@ export const axes=[
  ['电赛系列','ELECTRONICS DESIGN','电赛|MSPM0'],
  ['嵌入式硬件与自制 PCB','HARDWARE','PCB|蓝牙'],
  ['机器视觉与自主机器人','MACHINE VISION','视觉|MaixCam|YOLO'],
- ['FOC 交互学习站','MOTOR CONTROL','FOC'],
+ ['电机驱动与控制','ELECTRIC DRIVES','FOC|BLDC|PMSM'],
  ['硬件实拍影像库','PHOTOGRAPHY','']
 ]

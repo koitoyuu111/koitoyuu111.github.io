@@ -109,7 +109,7 @@
   /* ============================================================
      图 11-1：观测器/PLL 收敛过程（精密罗盘 + Δθ / n̂ 双轨 + 阻尼/频差/噪声）
      ============================================================ */
-  (function obsConv() {
+  window.deferLesson('cv-obs-conv', function obsConv() {
     const s = Viz.setup('cv-obs-conv');
     if (!s) return;
     const { cv, ctx, w: W, h: H } = s;
@@ -463,12 +463,12 @@
       if (el) el.addEventListener('input', () => { resetState(); loop.markDirty(); });
     });
     noiseChk.addEventListener('change', () => { resetState(); loop.markDirty(); });
-  })();
+  });
 
   /* ============================================================
      图 11-2：PLL 幅值归一化对比（修复 COLS 快照 Bug + 双视图 + 右侧 HUD + 重来按钮）
      ============================================================ */
-  (function pllGain() {
+  window.deferLesson('cv-pll-gain', function pllGain() {
     const s = Viz.setup('cv-pll-gain');
     if (!s) return;
     const { cv, ctx, w: W, h: H } = s;
@@ -670,12 +670,12 @@
 
     if (normChk) normChk.addEventListener('change', () => { resetState(); loop.markDirty(); });
     if (bwSl) bwSl.addEventListener('input', () => { resetState(); loop.markDirty(); });
-  })();
+  });
 
   /* ============================================================
      图 11-3：低速为什么必然失效（悬停探针 + 误差源拆解堆叠柱 + 补偿开关）
      ============================================================ */
-  (function lowSpeed() {
+  window.deferLesson('cv-low-speed', function lowSpeed() {
     const s = Viz.setup('cv-low-speed');
     if (!s) return;
     const { cv, ctx, w: W, h: H } = s;
@@ -1054,5 +1054,5 @@
     [compRsChk, compDeadChk].forEach((el) => {
       el.addEventListener('change', () => loop.markDirty());
     });
-  })();
+  });
 })();

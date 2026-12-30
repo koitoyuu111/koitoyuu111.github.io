@@ -1,9 +1,79 @@
 ---
-import Shell from "../layouts/Shell.astro";
+import Shell from "../layouts/Shell.astro"
+import SerialScope from '../components/SerialScope.astro'
+import '../styles/serial.css'
+import ControlLab from '../components/ControlLab.astro'
+import Laboratory from '../components/Laboratory.astro'
+import '../styles/instruments.css'
+import '../styles/station-motion.css'
+const tabs=[['learn','课程'],['principles','控制原理'],['motor','电机检视'],['scope','上位机'],['sync','同步回放'],['files','工程资料']]
+const repo='https://github.com/koitoyuu111/koitoyuu_FOC_BLDC'
+const archive='/scope-app/Koitoyuu-Scope-3.9.1-windows-x64.zip'
 ---
-<Shell title="FOC 学习站 · 磁场定向控制" view="foc">
-  <iframe id="foc-frame" src="/foc-site/index.html" title="FOC 学习站 · 磁场定向控制" allow="fullscreen"></iframe>
+<Shell title="电机驱动与控制实验室 · BLDC、PMSM 与 FOC" view="foc" description="从无刷直流电机与永磁同步电机的换相原理出发，学习磁场定向控制、参数辨识与无位置传感器控制，通过示波器和电机模型分析实验数据。">
+  <section id="foc-station" data-tab="learn">
+    <nav aria-label="电机驱动与控制实验室" class="station-nav">
+      <strong>电机驱动与控制实验室 <small>BLDC / PMSM</small></strong>
+      {tabs.map(([key,label],i)=><button data-tab-key={key} aria-pressed={i===0}><small>0{i+1}</small>{label}</button>)}
+      <a href={archive} download data-astro-reload>Scope 3.9.1 · Windows x64 ↓</a>
+    </nav>
+    <div class="station-content">
+      <iframe id="foc-frame" title="无刷电机与磁场定向控制课程" allow="fullscreen"></iframe>
+      <ControlLab/>
+      <Laboratory/>
+      <SerialScope/>
+      <section id="scope-pane" hidden>
+        <div class="scope-head">
+          <span><b>Koitoyuu Scope</b>　3.9.1　/　组 3 · 离线 CSV</span>
+          <strong id="transfer-note" role="status" hidden style="color:#ffce86"></strong>
+          <button data-open-serial>实时串口 · 功能不全</button>
+          <button data-range-scope>放大选区</button>
+          <button data-share-scope>复制游标链接</button>
+          <a href="/scope-app/上位机使用手册.html" target="_blank" rel="noopener" data-astro-reload>手册 ↗</a>
+          <a href="/scope-app/ui/index.html" target="_blank" rel="noopener" data-astro-reload>独立窗口 ↗</a>
+        </div>
+        <iframe id="scope-frame" title="Koitoyuu Scope 速度环工作台"></iframe>
+        <div class="scope-foot"><span id="trace-source">载入项目模拟数据…</span>
+          <span>文件仅在本机处理，设备控制请用桌面版</span>
+        </div>
+      </section>
+      <section id="foc-files" hidden>
+        <small>ELECTRIC DRIVES　/　ENGINEERING ARCHIVE</small>
+        <h1>电机驱动系统工程资料</h1>
+        <p>以 24 V 4310 外转子电机为实验平台，提供驱动板设计、控制固件与速度环数据。工程复盘对应 Koitoyuu Scope 3.1.0，站内示波器使用 3.9.1。网页串口简易版功能不全，参数写入和烧录请使用桌面版。</p>
+        <div class="file-groups">
+          <div><h2>01　硬件与固件</h2>
+            <a href="/posts/2026-foc-4310-bldc/">4310 工程复盘 ↗</a>
+            <a href={repo+'/blob/main/ProPrj_foc_4310_stspin32g4_4.0_2026-11-24.epro2'}>PCB 与原理图 · 嘉立创 EDA v4.0 ↗</a>
+            <a href={repo+'/tree/main/4310-完整固件工程-R2'}>控制固件与 Bootloader ↗</a>
+            <a href={repo}>GitHub 工程仓库 ↗</a>
+          </div>
+          <div><h2>02　上位机与数据</h2>
+            <a href="/foc/?tab=serial">实时串口 · 简易版（功能不全） ↗</a>
+            <a href={archive} download data-astro-reload>3.9.1 · Windows x64 便携版 ↓</a>
+            <a href="/scope-app/上位机使用手册.html" data-astro-reload>上位机使用手册 ↗</a>
+            <a href="/scope-app/demo.csv" download data-astro-reload>速度环模拟数据 · 25,001 帧 ↓</a>
+            <a href="/foc/?tab=sync&t=1&t2=1.1" data-astro-reload>查看 1.0 至 1.1 秒的速度阶跃 ↗</a>
+          </div>
+        </div>
+        <h2>版本记录</h2>
+        <p>v3.9.1　当前便携版与浏览器预览　<a href="/scope-app/VERSION.txt" data-astro-reload>构建信息 ↗</a></p>
+        <p>v3.1.0　原文配套桌面端　<a href={repo+'/tree/main/Koitoyuu-Scope'}>源码与使用说明 ↗</a></p>
+        <p><a href="/scope-app/NOTICE.md" data-astro-reload>软件声明</a>　<a href="/scope-app/THIRD_PARTY_NOTICES.txt" data-astro-reload>第三方许可</a></p>
+      </section>
+    </div>
+    <div class="station-wipe" aria-hidden="true">
+      <svg viewBox="0 0 600 240">
+        <path class="sw-page" pathLength="1" d="M188 40H412V200H188ZM208 78H350M208 100H394M208 122H360M208 144H379M208 166H302"/>
+        <path class="sw-motor" pathLength="1" d="M300 30a90 90 0 1 1-1 0M300 60a60 60 0 1 0 1 0M300 18v45m0 114v45M198 120h45m114 0h45M228 48l31 31m82 82 31 31m0-144-31 31m-82 82-31 31"/>
+        <path class="sw-axis" pathLength="1" d="M80 160H520M235 214V16M235 160L374 45l-20 4m20-4-6 19M374 45V160M235 45H374"/>
+        <path class="sw-wave" pathLength="1" d="M15 120H585M300 28V212M15 120H130Q146 120 173 64T230 120T287 120T344 120T401 120T458 120H585"/>
+        <path class="sw-time" pathLength="1" d="M5 104H595M5 140H595M205 46V194M395 46V194M205 81H395M300 65V183M250 95v18m100 0V95M250 131v18m100 0v-18"/>
+        <path class="sw-data" pathLength="1" d="M15 152H91V88H125V152H159V88H227V152H261V88H295V152H363V88H431V152H465V88H510V152H585"/>
+        <path class="sw-file" pathLength="1" d="M193 73V43H271L291 63H407V197H193V73H407M224 111h120m-120 24h156m-156 24h72"/>
+      </svg>
+    </div>
+    <noscript><a href="/foc-site/index.html">打开电机控制课程</a></noscript>
+  </section>
 </Shell>
-<style>
-  #foc-frame { display: block; width: 100%; height: 100%; border: 0; background: var(--paper); }
-</style>
+<script>import '../lib/focStation'</script>

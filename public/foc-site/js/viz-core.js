@@ -542,6 +542,17 @@
     var frameCount = 0;
     var destroyed = false;
     var listeners = [];
+    var visible = new Set();
+    var observer = canvases.length && typeof IntersectionObserver !== 'undefined'
+      ? new IntersectionObserver(function (entries) {
+          entries.forEach(function (entry) {
+            if (entry.isIntersecting) visible.add(entry.target);
+            else visible.delete(entry.target);
+          });
+          if (visible.size) markDirty();
+          else lastTs = 0;
+        }, {rootMargin:'96px 0px'}) : null;
+    if (observer) canvases.forEach(function (cv) { observer.observe(cv); });
 
     function emitState() {
       for (var k = 0; k < listeners.length; k++) {
@@ -553,7 +564,7 @@
     }
 
     function schedule() {
-      if (destroyed || rafId) return;
+      if (destroyed || rafId || (observer && !visible.size)) return;
       if (!playing && !dirty) return;
       rafId = window.requestAnimationFrame(tick);
     }
@@ -664,6 +675,7 @@
     }
 
     function destroy() {
+      if (observer) observer.disconnect();
       destroyed = true;
       if (rafId) {
         window.cancelAnimationFrame(rafId);

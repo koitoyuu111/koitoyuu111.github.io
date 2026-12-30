@@ -1,0 +1,63 @@
+---
+import '../styles/controlLab.css'
+const flow=['三相采样','Clarke','Park','电流 PI','逆 Park','SVPWM','逆变器','电机模型']
+---
+<section id="control-lab" hidden aria-label="电机控制原理">
+  <header class="cl-toolbar">
+    <div class="cl-tabs">
+      <button data-study="loop" aria-pressed="true">FOC 控制链</button>
+      <button data-study="compare" aria-pressed="false">驱动方式对比</button>
+    </div>
+    <span class="cl-tag">教学仿真 · 离线</span>
+    <label class="cl-angle">电角度 <input data-angle type="range" min="0" max="359" value="72" step="1"/><output data-degree>72°</output></label>
+    <button data-run>慢放</button><button data-home>复位</button>
+  </header>
+  <div class="cl-config">
+    <label>电流给定 <input data-amp type="range" min="1" max="10" value="5" step=".5"/><output>5 A</output></label>
+    <label>母线电压 <input data-bus type="range" min="12" max="48" step="1" value="24"/><output>24 V</output></label>
+    <label data-gain-row>比例增益 Kp <input data-gain type="range" min=".2" max="4" step=".1" value="1.6"/><output>1.6 V/A</output></label>
+    <label data-emf-row hidden>反电动势 <select data-emf><option value="sine">正弦 · 理想 PMSM</option><option value="trap">梯形 · 理想 BLDC</option></select></label>
+  </div>
+  <div class="cl-loop">
+    <div class="cl-flow" role="group" aria-label="选择控制环节">
+      {flow.map((item,i)=><button data-step={i} aria-pressed={i===2}><small>{String(i+1).padStart(2,'0')}</small>{item}<span></span></button>)}
+    </div>
+    <div class="cl-detail">
+      <section class="cl-chart">
+        <div class="cl-heading"><strong data-plot-name>电流空间矢量</strong><span data-state></span></div>
+        <div class="cl-view">
+          <div class="cl-dial"><canvas aria-label="同步电角度与矢量投影"></canvas><small data-key></small></div>
+          <div class="cl-scope"><canvas aria-label="该控制环节的电周期波形"></canvas></div>
+        </div>
+        <div class="cl-meter"></div>
+      </section>
+      <section class="cl-notes">
+        <div class="cl-heading"><strong data-step-name></strong><span data-stage></span></div>
+        <p data-purpose></p>
+        <pre class="cl-math"></pre>
+        <div class="cl-code"><small>计算示例　/　伪代码</small><pre></pre></div>
+        <div class="cl-foot"><button data-back>← 上一步</button><button data-next>下一步 →</button></div>
+      </section>
+    </div>
+    <p class="cl-caption">将电角度拖至 60° 观察 q 轴电流阶跃，240° 撤去给定。试着降低母线电压，比较电压限幅前后的电流响应。</p>
+  </div>
+  <div class="cl-pair" hidden>
+    {['六步换相','正弦 FOC'].map((name,i)=><section class="cl-chart">
+      <div class="cl-heading"><strong>{name}</strong><span data-state></span></div>
+      <div class="cl-view">
+        <div class="cl-dial"><canvas aria-label={name+'空间电压参考'}></canvas><small data-key></small></div>
+        <div class="cl-scope"><canvas aria-label={name+'相电流与归一化转矩'}></canvas></div>
+      </div>
+      <div class="cl-meter"></div>
+      <p class="cl-comment">{i?'电流矢量连续旋转，三个桥臂共同调制。':'每 60° 换相一次，两相导通，第三相悬空。'}</p>
+    </section>)}
+    <p class="cl-caption">两侧采用相同的反电动势和电流矢量幅值。切换波形，观察换相策略与反电动势匹配时的转矩脉动。脉动率 = 峰峰值 / 周期均值。</p>
+  </div>
+  <details class="cl-assumptions">
+    <summary>模型参数、计算边界与参考资料</summary>
+    <p>控制链按一个电周期计算，采用幅值不变的 Clarke 变换和匀速表贴式 PMSM。极对数 4，电频率 60 Hz，每 1° 一次采样，R = 0.35 Ω，Ld = Lq = 0.8 mH，永磁磁链 0.015 Wb，Ki = 480 V/(A·s)。每轮从零电流重新演算，慢放仅改变观察速度。使用平均电压模型，忽略开关纹波、死区和机械负载动态。</p>
+    <p>对比页独立使用理想电流波形。六步的平顶相电流为给定幅值的 √3/2，正弦相电流峰值等于给定幅值。转矩按各相反电动势与电流乘积之和归一化。箭头比较理想调制参考方向，统一半径为母线电压 / √3，未求解实现理想电流所需的瞬态电压。数值只用于观察原理，未连接硬件。</p>
+    <a href="https://www.mathworks.com/help/mcb/ref/pmsmfeedforwardcontrol.html" target="_blank" rel="noopener">MathWorks · PMSM 电流环前馈 ↗</a>
+    <a href="https://developerhelp.microchip.com/xwiki/bin/view/applications/motors/control-algorithms/bldc/sensored/" target="_blank" rel="noopener">Microchip · 六步换相 ↗</a>
+  </details>
+</section>

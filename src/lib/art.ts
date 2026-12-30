@@ -1,5 +1,7 @@
 import {CanvasTexture,SRGBColorSpace} from 'three'
 import type {RecordInfo} from './library'
+import {sealFor} from './insignia'
+import {transfer,labMark} from './opticalInk'
 
 type Context = CanvasRenderingContext2D
 type Brush = string | CanvasGradient
@@ -29,7 +31,7 @@ function seed(key:string){
  for(const ch of key)n=Math.imul(n,31)+ch.charCodeAt(0)
  return ()=>((n=Math.imul(n,1664525)+1013904223|0)>>>0)/4294967296
 }
-export function spine(r:RecordInfo){
+export function spine(r:RecordInfo,mark=true){
  const c=canvas(96,1152)
  c.translate(48,0);c.rotate(Math.PI/2)
  c.fillStyle=r.color;c.fillRect(0,-48,1152,96)
@@ -41,15 +43,19 @@ export function spine(r:RecordInfo){
  c.textBaseline='middle';c.fillStyle='#fffaf1'
  c.font='italic 900 73px "Segoe UI","Microsoft YaHei",sans-serif'
  c.shadowColor='#0009';c.shadowOffsetY=2;c.shadowBlur=3
- c.fillText(r.label,23,0,840)
+ c.fillText(r.label,111,0,752)
  c.shadowBlur=c.shadowOffsetY=0
+ c.fillStyle='#fffaf174';c.fillRect(95,-30,2,60)
+ c.fillStyle='#fffaf1'
  c.font='bold 31px Consolas,monospace';c.textAlign='right';c.fillText(r.code,1126,1,231)
  const stop=1126-Math.min(231,c.measureText(r.code).width)-18
  c.fillStyle='#0006';c.fillRect(stop,-24,3,48)
  c.fillStyle='#fffaf1a8';c.fillRect(stop+3,-24,2,48)
  c.fillStyle='#fffaf175';c.fillRect(stop+20,-31,1126-stop-20,2)
  c.fillRect(stop+20,30,1126-stop-20,2)
- return map(c)
+ const label=map(c)
+ if(mark)transfer(label,sealFor(r.slug),48,53,77,70,.98)
+ return label
 }
 
 // A shared density map keeps wispy highlights visible beneath the
@@ -293,7 +299,7 @@ export function disc(r:RecordInfo,size=1024){
  c.save()
  for(let i=0;i<3;i++){
   c.beginPath();c.arc(0,0,93,-1.38,.33);path(null,'#ffffff52',2.4)
-  circle(0,-93,4.5,'#030814',light+'c0',2.5)
+  if(i)circle(0,-93,4.5,'#030814',light+'c0',2.5)
   c.rotate(tau/3)
  }
  c.restore()
@@ -305,5 +311,7 @@ export function disc(r:RecordInfo,size=1024){
  c.font='400 78px "Segoe UI",sans-serif'
  tracked(title,343,Math.min(668,title.length*96))
  c.font='bold 25px Consolas,monospace';tracked(r.code+'  /  '+r.date,396,482)
- return map(c)
+ const face=map(c)
+ if(size>=512)transfer(face,labMark,size/2,size*419/1024,size*33/1024,size*19/1024,.96)
+ return face
 }

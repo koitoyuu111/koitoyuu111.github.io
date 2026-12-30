@@ -132,7 +132,7 @@
   /* ============================================================
      图 12-1：滑模观测器内部波形 + ±Φ 边界层阴影 + 相平面窗口
      ============================================================ */
-  (function smoErr() {
+  window.deferLesson('cv-smo-err', function smoErr() {
     const s = Viz.setup('cv-smo-err');
     if (!s) return;
     const { cv, ctx, w: W, h: H } = s;
@@ -556,12 +556,12 @@
     [adaptChk, rsMisChk].forEach((el) => {
       el.addEventListener('change', onParamChange);
     });
-  })();
+  });
 
   /* ============================================================
      图 12-2：SMO → PLL 全流程（修复 3 个真实 Bug + 理论滞后线 + 游标 HUD + 抖振注入 + 预设）
      ============================================================ */
-  (function smoPll() {
+  window.deferLesson('cv-smo-pll', function smoPll() {
     const s = Viz.setup('cv-smo-pll');
     if (!s) return;
     const { cv, ctx, w: W, h: H } = s;
@@ -1009,5 +1009,5 @@
       if (el) el.addEventListener('input', () => { presets.clearActive(); onParamChange(); });
     });
     chatterChk.addEventListener('change', () => { presets.clearActive(); onParamChange(); });
-  })();
+  });
 })();

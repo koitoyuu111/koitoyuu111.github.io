@@ -1,0 +1,117 @@
+#scope-pane .scope-head [data-open-serial]{color:#ffd38e;border-color:#a57c44;background:#372f25}
+#serial-console{
+  --divider:#34475f;--muted:#9eb3cb;--surface:#142238;--ink:#eaf2ff;--accent-text:#89ccff;
+  display:flex;flex-direction:column;min-height:0;min-width:0;overflow:auto;
+  background:#101b2c;color:var(--ink);color-scheme:dark;font-size:13px
+}
+#serial-console :is(button,input,select){font:inherit;color:inherit;border:1px solid #47617f;border-radius:3px;padding:6px 10px;background:#1a2b43;min-width:0}
+#serial-console button:enabled:hover{color:#aeedff;border-color:#75bbff}
+#serial-console button:disabled,#serial-console select:disabled{opacity:.52}
+.serial-head,.serial-tools,.serial-map,#serial-console footer,.serial-plot>div{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 16px;border-bottom:1px solid var(--divider)}
+.serial-head{background:#192940}
+.serial-head strong{font:600 17px var(--mono);display:flex;align-items:center;gap:14px;margin-right:auto}
+.serial-head small{color:#ffca7a;letter-spacing:.06em;font:12px var(--mono);border-left:2px solid #ffbd64;padding-left:10px}
+#serial-state{font-size:12px}
+#serial-state:before{content:'';display:inline-block;width:7px;height:7px;margin-right:6px;background:#8491a5;border-radius:50%}
+#serial-state[data-online=true]:before{background:#45e2ad;box-shadow:0 0 8px #45e2ad85}
+#serial-console #serial-connect,#serial-console #serial-send{background:#83c8ff;color:#07192e;border-color:#83c8ff;font-weight:600}
+#serial-console:has(#serial-state[data-online=true]) #serial-connect{background:#2f2730;color:#ffb990;border-color:#b9816b}
+#serial-console small,.serial-hint,#serial-console footer{font-size:12px}
+.serial-hint{color:#b4cbe3;background:#17263d;padding:6px 16px;line-height:1.55}
+#serial-scope{min-height:400px;flex:1;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr) minmax(245px,23%);border-block:1px solid var(--divider)}
+.serial-plots{display:grid;grid-template-rows:auto repeat(2,minmax(156px,1fr));min-width:0;padding:0 10px 10px;gap:8px}
+.serial-map{border:0;padding:7px 0 0}
+.serial-map label{display:flex;align-items:center;gap:6px}
+.serial-plot{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);background:#0f1b2d;border:1px solid var(--divider);border-radius:4px;overflow:hidden}
+.serial-plot>div{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr);padding:6px 12px;background:var(--surface)}
+.serial-plot b{font:12px var(--mono);border-left:3px solid #89ccff;padding-left:8px}
+#serial-console .serial-trace{font-size:12px;background:#112036;padding:4px 6px;border-color:#30445f}
+.serial-plot canvas{width:100%;height:100%;min-height:0;display:block;contain:size}
+#serial-scope aside{min-width:0;overflow:auto;padding:0 14px;background:var(--surface);border-left:1px solid var(--divider)}
+#serial-scope h2{display:flex;justify-content:space-between;font-size:14px;align-items:center;margin:12px 0}
+#serial-scope small,#serial-counts,#serial-stats{font:11px var(--mono);color:var(--muted)}
+#serial-values>div{display:grid;align-items:center;grid-template-columns:39px 1fr auto;gap:5px;border-top:1px solid var(--divider);min-height:34px;font-size:12px}
+#serial-values span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#serial-values output{font:13px var(--mono);color:#9edfff}
+#serial-device{border-top:1px solid var(--divider);padding-top:10px;line-height:1.65;color:#ffce86;font-size:12px}
+#serial-console footer{border-top:1px solid var(--divider);justify-content:space-between;color:var(--muted);flex:none}
+#serial-terminal{display:flex;flex:1;flex-direction:column;min-height:320px}
+#serial-log{flex:1;min-height:150px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:16px;margin:0;color:#8ee7c3;background:#0b1422;font:14px/1.6 var(--mono)}
+#serial-log:empty:before{content:'等待接收数据…';color:var(--muted)}
+#serial-tx{flex:1}
+#serial-console .serial-tools #serial-tx{min-width:140px}
+@media(max-width:850px){
+ #serial-console{font-size:12px}
+ .serial-head,.serial-tools,.serial-map,#serial-console footer,.serial-plot>div{gap:6px;padding:7px 10px}
+ .serial-head strong{width:100%;font-size:15px}
+ #serial-state{margin-right:auto}
+ #serial-console :is(button,input,select){padding:6px}
+ #serial-scope{display:block;flex:none;min-height:auto}
+ .serial-plots{padding:0 6px 8px;grid-template-rows:auto repeat(2,192px)}
+ #serial-scope aside{padding:6px 12px;overflow:visible}
+ #serial-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px}
+ #serial-values>div{grid-template-columns:32px 1fr;row-gap:2px;padding:4px 0}
+ #serial-values output{grid-column:2}
+ .serial-hint{padding:6px 10px}
+ .serial-map{padding-inline:0}
+ #serial-console .serial-trace{padding:4px 1px;font-size:11px}
+ #serial-console footer{justify-content:start}
+}
+@media(prefers-reduced-motion:no-preference){
+ #serial-console:not([hidden]){animation:foc-enter .24s ease-out}
+}
+#serial-console #serial-replay:enabled{color:#a8ecd9;border-color:#448c83}
+#serial-console #serial-trigger[data-armed]{color:#ffcf84;border-color:#f4b65c}
+#serial-trigger-panel{background:#142238;color:#eaf2ff;border:1px solid #547091;padding:20px;width:min(92vw,380px);font:14px "Segoe UI",sans-serif}
+#serial-trigger-panel::backdrop{background:#06101dc4}
+#serial-trigger-panel h2{font-size:18px;border-bottom:1px solid #44566d;padding-bottom:12px;margin:0}
+#serial-trigger-form{display:grid;gap:12px}
+#serial-trigger-form label{display:grid;grid-template-columns:106px 1fr;align-items:center}
+#serial-trigger-form p{margin:0;color:#afc3da;font-size:12px;line-height:1.7}
+#serial-trigger-form>div{display:flex;justify-content:end;gap:8px}
+#serial-trigger-form button[type=submit]{background:#6ac7ff;color:#0d1723}
+#serial-device{margin:0;padding:6px 0;line-height:1.45}
+#serial-values{margin-bottom:6px}
+@media(min-width:851px){
+ #serial-scope aside{display:grid;overflow:hidden;grid-template-rows:auto auto minmax(0,1fr) auto;padding-bottom:6px}
+ #serial-values{overflow:auto;scrollbar-width:thin}
+ #serial-values>div{min-height:clamp(24px,calc((88dvh - 370px)/12),40px)}
+ #serial-scope h2{margin:7px 0}
+ #serial-scope aside>small{font:11px/1.4 "Segoe UI",sans-serif}
+ #serial-console footer{font-size:11px;padding:6px 14px;gap:4px}
+}
+@media(min-width:851px) and (max-width:1180px),(orientation:landscape) and (max-height:710px){
+ #serial-console{font-size:12px}
+ #serial-console :is(button,select){padding:5px 6px}
+ .serial-head,.serial-tools,.serial-hint,#serial-console footer{padding:5px 8px;gap:5px}
+ #serial-scope aside{padding-inline:8px}
+ .serial-head strong{font-size:14px}
+ #serial-scope{min-height:320px}
+ #serial-console .serial-plots{grid-template-rows:auto repeat(2,minmax(0,1fr))}
+ #serial-values>div{min-height:clamp(18px,calc((88dvh - 320px)/12),32px)}
+ #serial-values output{font-size:12px}
+ #serial-scope aside>small{font-size:10px}
+ #serial-console footer{font-size:10px;padding:4px 8px}
+}
+@media(min-width:851px) and (max-height:590px){
+ #serial-scope{min-height:412px}
+ #serial-values>div{min-height:21px}
+}
+@media(min-width:851px) and (max-height:710px){
+ #serial-console .serial-plots:has(#wave-panel:not([hidden])) .serial-map{padding-top:4px;gap:4px}
+ #serial-console .serial-plots:has(#wave-panel:not([hidden])) .serial-plot>div{padding:3px 8px}
+ #serial-console .serial-plots:has(#wave-panel:not([hidden])){gap:4px}
+ #serial-console .wave-commands button{padding:3px 5px}
+ #serial-console .serial-plots:has(#wave-panel:not([hidden])) #wave-panel dl{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #serial-console .serial-plots:has(#wave-panel:not([hidden])) #wave-panel dd{line-height:1.1}
+ #serial-console .serial-plots:has(#wave-panel:not([hidden])) #wave-panel dl div{padding-block:1px}
+ #serial-console .serial-plots:has(#wave-panel:not([hidden])) #wave-panel{padding-block:3px}
+ #serial-console .serial-plots:has(#wave-panel:not([hidden])) #wave-reset{min-width:60px}
+ #serial-scope h2{margin:5px 0}
+ #serial-device{padding:4px 0}
+ #serial-console #serial-rate{max-width:95px}
+}
+@media(max-width:850px){
+ #serial-console .serial-tools :is(button,select){min-height:36px}
+ .serial-head strong{flex-wrap:wrap}
+}

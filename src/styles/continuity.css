@@ -1,0 +1,16 @@
+#stage .dust{position:absolute;inset:0;overflow:hidden;pointer-events:none;mask-image:linear-gradient(113deg,transparent 5%,#000 40%,transparent 74%)}
+#stage .dust i{position:absolute;background:#c7eaff;border-radius:50%;box-shadow:0 0 5px #89dcff;opacity:0}
+.disc-marker p{color:#c3daeb;font-size:11px;line-height:16px;margin:6px 0 0;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.disc-marker p:empty{display:none}
+@media(max-width:959px),(max-height:559px){.disc-marker p{display:none}}
+@media(prefers-reduced-motion:no-preference){
+  .dust i{animation:grain-flight 10s linear infinite}
+  @keyframes grain-flight{0%{transform:translate(0,32px);opacity:0}40%{opacity:.55}100%{transform:translate(65px,-80px);opacity:0}}
+  .disc-marker p:not(:empty){animation:print-in .26s both}
+  .axis-list a{animation:axis-row .5s cubic-bezier(.2,.6,.25,1) var(--lag,0ms) both}
+  @keyframes axis-row{from{opacity:0;translate:-1.2vw 0}}
+  #stage .rail-flash{position:absolute;inset:-20%;pointer-events:none;transform:rotate(-14deg);background:linear-gradient(90deg,transparent 24%,#91c8f92e 48%,#ccedff7d 50%,transparent 65%);opacity:0}
+  body.extracting .reader::after{content:"";position:absolute;left:0;top:0;width:100%;height:1px;background:linear-gradient(90deg,transparent,var(--accent),transparent);pointer-events:none;animation:read-sweep .56s .88s both}
+  @keyframes read-sweep{from{opacity:0;translate:0 0}30%{opacity:.7}to{opacity:0;translate:0 60vh}}
+}
+@media(max-width:767px),(prefers-reduced-motion:reduce){.dust,.rail-flash{display:none}}

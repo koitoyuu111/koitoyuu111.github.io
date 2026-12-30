@@ -1,0 +1,31 @@
+#vector-legend{margin:0;padding-left:10px;border-left:2px solid #ffb24a;color:#d0e2f3;font-size:12px;line-height:1.55}
+#instrument .unit-plot{container-type:size}
+#instrument [data-vectors]{
+  position:absolute;top:54px;left:30px;display:flex;align-items:center;gap:7px;
+  background:#122439cc;color:#c9e4ff;font:12px var(--mono);padding:6px 9px;
+}
+#instrument [data-vectors]::before{content:"";width:6px;height:6px;border:1px solid currentColor}
+#instrument [data-vectors][aria-pressed=true]{color:#ffd49d}
+#instrument [data-vectors][aria-pressed=true]::before{background:currentColor}
+#motor-diagram{
+  visibility:hidden;position:absolute;pointer-events:none;top:54px;right:26px;
+  width:min(29cqw,39cqh,250px);font:600 14px var(--mono);fill:#fff;
+  text-anchor:middle;stroke-linecap:round;stroke-linejoin:round;
+}
+#motor-diagram text{paint-order:stroke;stroke:#091829;stroke-width:3px}
+#motor-diagram [data-axis]{dominant-baseline:middle}
+#motor-diagram :is([data-sum],[data-phase]){fill:none;stroke-width:2.4}
+#motor-diagram [data-sum]{stroke:#fff;stroke-width:3}
+@container (max-width:680px) or (max-height:370px){
+  #instrument [data-vectors]{top:39px;left:22px;padding:5px;font-size:11px}
+  #motor-diagram{top:42px;right:20px;width:min(43cqw,53cqh)}
+  #instrument .unit-plot:has([data-vectors][aria-pressed=true]:enabled) :is(.leader,#unit-help){display:none}
+}
+@container (max-width:260px){
+  #instrument [data-vectors]{top:32px;left:50%;translate:-50% 0;white-space:nowrap}
+  #motor-diagram{top:55%;left:50%;right:auto;translate:-50% -50%;width:min(91cqw,60cqh)}
+}
+@media(prefers-reduced-motion:no-preference){
+  #motor-diagram[style*="visible"]{animation:motor-fade .22s ease-out}
+  @keyframes motor-fade{from{opacity:0}}
+}

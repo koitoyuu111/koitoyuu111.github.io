@@ -480,7 +480,7 @@ function makePlayer(btnId) {
 /* ============================================================
    图 1-1：旋转磁场（高精三相示波器 + PMSM 定转子气隙磁场 + 分矢量叠加）
    ============================================================ */
-(function rotatingField() {
+window.deferLesson(['cv-wave', 'cv-vector'], function rotatingField() {
   const wave = setupCanvas('cv-wave');
   const vec = setupCanvas('cv-vector');
   if (!wave || !vec) return;
@@ -683,12 +683,12 @@ function makePlayer(btnId) {
     scenario = key;
     loop.markDirty();
   }, 'normal') : null;
-})();
+});
 
 /* ============================================================
    图 1-2：转矩角与转矩脉动（六步换相 vs FOC / SPM vs IPM MTPA）
    ============================================================ */
-(function torqueRipple() {
+window.deferLesson('cv-torque', function torqueRipple() {
   const cv = setupCanvas('cv-torque');
   if (!cv) return;
   const { ctx, w, h } = cv;
@@ -953,12 +953,12 @@ function makePlayer(btnId) {
       }
     }
   ]) : {};
-})();
+});
 
 /* ============================================================
    图 2-1：Clarke 变换可视化（a 轴=0° 严格对齐 α 轴 + 等幅/等功率 + 零偏故障）
    ============================================================ */
-(function clarkeViz() {
+window.deferLesson(['cv-clarke-3ph', 'cv-clarke-ab'], function clarkeViz() {
   const three = setupCanvas('cv-clarke-3ph');
   const ab = setupCanvas('cv-clarke-ab');
   if (!three || !ab) return;
@@ -1180,12 +1180,12 @@ function makePlayer(btnId) {
       onInput: (v) => { biasA = v; loop.markDirty(); }
     }
   ]) : {};
-})();
+});
 
 /* ============================================================
    图 3-1：Park 变换可视化（修复暂停冲白 + 双分屏示波器 + 编码器零偏/弱磁）
    ============================================================ */
-(function parkViz() {
+window.deferLesson(['cv-park-plane', 'cv-park-wave'], function parkViz() {
   const plane = setupCanvas('cv-park-plane');
   const wave = setupCanvas('cv-park-wave');
   if (!plane || !wave) return;
@@ -1470,7 +1470,7 @@ function makePlayer(btnId) {
       }
     }
   ]) : {};
-})();
+});
 
 /* ============================================================
    第 4 章公用：开关码 <-> 空间矢量 / 相电压 / 伏秒平衡
@@ -1562,7 +1562,7 @@ function svCalc(m, deg) {
 /* ============================================================
    图 4-1：PWM 平均电压与电感电流纹波（新增开关频率/滤波电感等级滑块）
    ============================================================ */
-(function pwmBasic() {
+window.deferLesson('cv-pwm-basic', function pwmBasic() {
   const c = setupCanvas('cv-pwm-basic');
   if (!c) return;
   const block = document.getElementById('viz-pwm-basic');
@@ -1724,12 +1724,12 @@ function svCalc(m, deg) {
       onInput: (v) => { indMh = v; loop.markDirty(); }
     }
   ]) : {};
-})();
+});
 
 /* ============================================================
    图 4-2：逆变器 8 种开关状态（语义色升级 + 星型绕组导通路径 + 浮动中性点柱）
    ============================================================ */
-(function svSwitchPanel() {
+window.deferLesson('cv-sv-switch', function svSwitchPanel() {
   const c = setupCanvas('cv-sv-switch');
   if (!c) return;
   const btns = ['sw-a', 'sw-b', 'sw-c'].map(id => document.getElementById(id));
@@ -1929,12 +1929,12 @@ function svCalc(m, deg) {
       autoBtn.textContent = next ? '⏸ 停止' : '▶ 轮流切换';
     });
   }
-})();
+});
 
 /* ============================================================
    图 4-3：伏秒平衡 —— 时间加权平均
    ============================================================ */
-(function svVsec() {
+window.deferLesson('cv-sv-vsec', function svVsec() {
   const c = setupCanvas('cv-sv-vsec');
   if (!c) return;
   const s1 = document.getElementById('vs-t1');
@@ -2098,7 +2098,7 @@ function svCalc(m, deg) {
     });
   }
   [s1, s2].forEach(el => { if (el) el.addEventListener('input', () => loop.markDirty()); });
-})();
+});
 
 /* ============================================================
    公用：七段式单臂切换检测 & 三角载波绘制（供图 4-3c 与 4-4 共用）
@@ -2137,7 +2137,7 @@ function drawCarrierAndEdges(ctx, x0, x1, yTop, yBot, r, P) {
 /* ============================================================
    图 4-3b：扇区法全景（修复符号位扇区 t1/t2 脱节 Bug + 60° 边界陷阱预设）
    ============================================================ */
-(function sectorPanel() {
+window.deferLesson('cv-sector', function sectorPanel() {
   const c = setupCanvas('cv-sector');
   if (!c) return;
   const { ctx, w, h } = c;
@@ -2391,12 +2391,12 @@ function drawCarrierAndEdges(ctx, x0, x1, yTop, yBot, r, P) {
     }
     loop.markDirty();
   }, 'std') : null;
-})();
+});
 
 /* ============================================================
    图 4-3c：七段式时间轴 + 三相桥臂状态（叠加中心对齐三角载波 + 单臂切换高亮）
    ============================================================ */
-(function segDetailPanel() {
+window.deferLesson('cv-seg-detail', function segDetailPanel() {
   const c = setupCanvas('cv-seg-detail');
   if (!c) return;
   const { ctx, w, h } = c;
@@ -2559,12 +2559,12 @@ function drawCarrierAndEdges(ctx, x0, x1, yTop, yBot, r, P) {
     addSpeedGroup(controls, loop, [0.5, 1, 2]);
     addResetButton(controls, () => loop.reset());
   }
-})();
+});
 
 /* ============================================================
    图 4-4：七段式时序全貌（六边形 + 时间条 + 中心对齐三角载波 + 单臂切换高亮）
    ============================================================ */
-(function sv7seg() {
+window.deferLesson('cv-sv-7seg', function sv7seg() {
   const c = setupCanvas('cv-sv-7seg');
   if (!c) return;
   const block = document.getElementById('viz-sv-7seg');
@@ -2729,12 +2729,12 @@ function drawCarrierAndEdges(ctx, x0, x1, yTop, yBot, r, P) {
     addSpeedGroup(controls, loop, [0.5, 1, 2]);
     addResetButton(controls, () => loop.reset());
   }
-})();
+});
 
 /* ============================================================
    图 4-5：SVPWM 六边形 + 马鞍波（外接圆 + 真实削顶双箭头 + 零序三次谐波）
    ============================================================ */
-(function svpwmViz() {
+window.deferLesson(['cv-sv-hex', 'cv-sv-duty'], function svpwmViz() {
   const hex = setupCanvas('cv-sv-hex');
   const duty = setupCanvas('cv-sv-duty');
   if (!hex || !duty) return;
@@ -2969,12 +2969,12 @@ function drawCarrierAndEdges(ctx, x0, x1, yTop, yBot, r, P) {
     }
     loop.markDirty();
   }) : null;
-})();
+});
 
 /* ============================================================
    图 4-6：母线全景动画（修复 PCOL 颜色快照 Bug + 12V/24V/48V 切换 + m≤1.18 过调制）
    ============================================================ */
-(function bus24VViz() {
+window.deferLesson('cv-24v', function bus24VViz() {
   const cv = setupCanvas('cv-24v');
   if (!cv) return;
   const { ctx, w, h } = cv;
@@ -3201,12 +3201,12 @@ function drawCarrierAndEdges(ctx, x0, x1, yTop, yBot, r, P) {
     if (modSlider) modSlider.value = key === 'm80' ? '80' : (key === 'm100' ? '100' : '115');
     loop.markDirty();
   }, 'm80') : null;
-})();
+});
 
 /* ============================================================
    图 5-1：FOC 控制框图 → 升级为「一个控制周期 8 步信号流交互动画」
    ============================================================ */
-(function blockDiagram() {
+window.deferLesson('cv-block-diagram', function blockDiagram() {
   const cv = setupCanvas('cv-block-diagram');
   if (!cv) return;
   const { ctx, w, h } = cv;
@@ -3497,7 +3497,7 @@ function drawCarrierAndEdges(ctx, x0, x1, yTop, yBot, r, P) {
     phase = 0.55;
     loop.markDirty();
   }, '0') : null;
-})();
+});
 
 /* ============================================================
    图 5-2：双闭环阶跃响应仿真（三通道高精示波器 + 真实 4310 dq 物理模型）
@@ -3505,7 +3505,7 @@ function drawCarrierAndEdges(ctx, x0, x1, yTop, yBot, r, P) {
    - 上：ω_ref vs ω；中：i_q & i_d；下：u_q & |u_dq| vs Udc/√3 限幅线
    - 支持：负载突加扰动 / 前馈解耦 / 抗积分饱和 / 四大工况预设 + 悬停探针
    ============================================================ */
-(function closedLoop() {
+window.deferLesson('cv-loop', function closedLoop() {
   const cv = setupCanvas('cv-loop');
   if (!cv) return;
   const { ctx, w, h } = cv;
@@ -3828,7 +3828,7 @@ function drawCarrierAndEdges(ctx, x0, x1, yTop, yBot, r, P) {
 
   Viz.hoverProbe('cv-loop', (lx) => { hoverX = lx; loop.markDirty(); }, () => { hoverX = null; loop.markDirty(); });
   simulate();
-})();
+});
 
 /* ============================================================
    导航高亮 + 移动端折叠
